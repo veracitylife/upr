@@ -1,0 +1,7 @@
+# Disruptarian Radio panel helpers.
+# Each helper enforces account ownership itself (SUDO_USER must match the
+# account it is asked to act on), so a cPanel account can only ever touch its
+# own station. The paths are exact; no wildcards.
+ALL ALL=(root) NOPASSWD: /usr/local/sbin/dradio-ctl
+ALL ALL=(root) NOPASSWD: /usr/local/sbin/dradio-create
+ALL ALL=(root) NOPASSWD: /usr/local/sbin/dradio-remove

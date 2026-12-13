@@ -1,0 +1,6 @@
+{
+  "_comment": "Disruptarian Radio self-service policy. Root can always create a station; this file governs what cPanel accounts may do from the panel.",
+  "enabled": true,
+  "engines": ["icecast"],
+  "max_stations_per_account": 1
+}

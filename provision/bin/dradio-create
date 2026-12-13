@@ -1,0 +1,166 @@
+#!/bin/bash
+# Disruptarian Radio - station creation helper.
+#
+# Lets a cPanel account create its own Icecast station from the panel, and
+# lets root create one for any account. It is the only write path from the
+# panel into the provisioner, so every rule lives here.
+#
+# usage: dradio-create <account> [--engine icecast] [--public-url URL] [--json]
+#
+# Exit codes:
+#   0  created
+#   2  bad arguments
+#   3  not your account
+#   4  this account already has a station
+#   5  self-service is off for this server
+#   6  this engine is not offered here
+#   7  the account is not a valid cPanel account
+#   8  provisioning failed
+set -uo pipefail
+
+PROV="${DR_PROVISION:-/opt/disruptarian-radio/provision/bin/dr-provision}"
+CFG=/etc/dradio/selfservice.json
+STATIONS=/etc/dradio/stations
+
+# dr-provision must run under a CLI PHP. Under sudo the PATH is reset and
+# `env php` can resolve to cPanel's CGI binary, which refuses CLI scripts with
+# "Status: 403 Forbidden / CLI only". Pick a PHP that reports the cli SAPI.
+find_cli_php() {
+  local c
+  for c in /opt/cpanel/ea-php84/root/usr/bin/php /opt/cpanel/ea-php83/root/usr/bin/php \
+           /usr/local/bin/php /usr/bin/php8.4 /usr/bin/php8.3 /usr/bin/php8.2 /usr/bin/php; do
+    [ -x "$c" ] || continue
+    "$c" -r 'exit(PHP_SAPI === "cli" ? 0 : 1);' >/dev/null 2>&1 && { echo "$c"; return 0; }
+  done
+  return 1
+}
+PHP_CLI="$(find_cli_php)" || { echo "no CLI PHP found for the provisioner" >&2; exit 1; }
+
+ACCT="${1:-}"
+[ $# -gt 0 ] && shift
+
+ENGINE=icecast
+PUBLIC=""
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --engine)     ENGINE="${2:-}"; shift 2 ;;
+    --engine=*)   ENGINE="${1#*=}"; shift ;;
+    --public-url) PUBLIC="${2:-}"; shift 2 ;;
+    --public-url=*) PUBLIC="${1#*=}"; shift ;;
+    --json)       JSON=1; shift ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+case "$ACCT" in ''|*[!a-zA-Z0-9_-]*) echo "bad account" >&2; exit 2 ;; esac
+case "$ENGINE" in icecast|shoutcast) ;; *) echo "bad engine" >&2; exit 2 ;; esac
+
+[ "$(id -u)" -eq 0 ] || { echo "must run as root" >&2; exit 1; }
+
+CALLER="${SUDO_USER:-root}"
+IS_ROOT=0
+[ "$CALLER" = "root" ] && IS_ROOT=1
+if [ "$IS_ROOT" -eq 0 ] && [ "$CALLER" != "$ACCT" ]; then
+  echo "not your account" >&2
+  exit 3
+fi
+
+# ---- self-service policy (root is never limited by it) ----------------------
+cfg_get() {
+  # cfg_get <key> <default>  -- tiny reader for the flat policy file
+  local key="$1" def="$2" val
+  [ -r "$CFG" ] || { echo "$def"; return; }
+  val=$(/usr/bin/python3 - "$CFG" "$key" "$def" <<'PY' 2>/dev/null
+import json,sys
+try:
+    d=json.load(open(sys.argv[1]))
+except Exception:
+    print(sys.argv[3]); raise SystemExit
+v=d.get(sys.argv[2], sys.argv[3])
+if isinstance(v,bool): print('true' if v else 'false')
+elif isinstance(v,list): print(','.join(str(x) for x in v))
+else: print(v)
+PY
+)
+  [ -n "$val" ] && echo "$val" || echo "$def"
+}
+
+if [ "$IS_ROOT" -eq 0 ]; then
+  ENABLED=$(cfg_get enabled false)
+  [ "$ENABLED" = "true" ] || { echo "Self-service station creation is turned off on this server." >&2; exit 5; }
+  ALLOWED=$(cfg_get engines icecast)
+  case ",$ALLOWED," in
+    *",$ENGINE,"*) ;;
+    *) echo "This server does not offer $ENGINE to accounts." >&2; exit 6 ;;
+  esac
+  MAX=$(cfg_get max_stations_per_account 1)
+  OWNED=$(grep -l "\"$ACCT\"" "$STATIONS"/*.json 2>/dev/null | wc -l)
+  if [ "${MAX:-1}" -gt 0 ] && [ "$OWNED" -ge "${MAX:-1}" ]; then
+    echo "This account already has a station." >&2
+    exit 4
+  fi
+fi
+
+# ---- the account must be real ---------------------------------------------
+[ -d "/home/$ACCT" ] || { echo "no such account: $ACCT" >&2; exit 7; }
+if ! id -u "$ACCT" >/dev/null 2>&1; then
+  echo "no such user: $ACCT" >&2
+  exit 7
+fi
+
+# ---- one station per account, whichever engine ------------------------------
+if [ -f "$STATIONS/$ACCT.json" ]; then
+  echo "This account already has a station." >&2
+  exit 4
+fi
+if [ -f "/home/$ACCT/radio/sc_serv.conf" ]; then
+  echo "This account already has a SHOUTcast radio from WHMSonic." >&2
+  exit 4
+fi
+
+# ---- SHOUTcast is created by WHMSonic, never here ---------------------------
+if [ "$ENGINE" = "shoutcast" ]; then
+  echo "SHOUTcast stations are created by WHMSonic; the DNAS cannot be shipped with this panel." >&2
+  exit 6
+fi
+
+# ---- hand off to the provisioner -------------------------------------------
+ARGS=(provision "$ACCT" --engine icecast)
+[ -n "$PUBLIC" ] && ARGS+=(--public-url "$PUBLIC")
+
+OUT=$("$PHP_CLI" "$PROV" "${ARGS[@]}" 2>&1)
+RC=$?
+if [ "$RC" -ne 0 ]; then
+  echo "$OUT" >&2
+  exit 8
+fi
+
+if [ ! -f "$STATIONS/$ACCT.json" ]; then
+  echo "the provisioner reported success but wrote no station record" >&2
+  echo "$OUT" >&2
+  exit 8
+fi
+
+# The station record is the account's own; make it readable by that account so
+# the panel can resolve it without another root round trip.
+if [ -f "$STATIONS/$ACCT.json" ]; then
+  chgrp "$ACCT" "$STATIONS/$ACCT.json" 2>/dev/null || true
+  chmod 0640 "$STATIONS/$ACCT.json" 2>/dev/null || true
+fi
+
+if [ "$JSON" -eq 1 ]; then
+  /usr/bin/python3 - "$STATIONS/$ACCT.json" "$ACCT" <<'PY'
+import json,sys
+try:
+    d=json.load(open(sys.argv[1]))
+except Exception as e:
+    print(json.dumps({'ok':False,'error':'no station record: %s' % e})); raise SystemExit
+print(json.dumps({'ok':True,'account':sys.argv[2],'port':d.get('port'),
+                  'mount':d.get('mount'),'engine':d.get('engine'),
+                  'run_as':d.get('run_as'),'base_dir':d.get('base_dir')}))
+PY
+else
+  echo "$OUT"
+fi
+exit 0

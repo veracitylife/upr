@@ -4,6 +4,7 @@ declare(strict_types=1);
 function upr_nav_items(): array {
     return [
         'STATION' => [
+            'station.php'     => 'Station Setup',
             'dashboard.php'   => 'Dashboard',
             'manage.php'      => 'Manage Radio',
             'playlists.php'   => 'Playlists',

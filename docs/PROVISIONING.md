@@ -202,3 +202,66 @@ Verified 2026-12-13 with a throwaway account `drtest`: provisioned on 8002,
 unit ran as `drtest`, ON AIR through the panel bridge as `drtest`, other
 accounts got "No station", `dradio-ctl` refused a foreign account, and
 `remove --purge` cleared the tree, the drop-in, the config and the record.
+
+---
+
+## 9. Self-service stations (P5)
+
+Every cPanel account gets the panel icon, so the panel has to be useful to an
+account that has no radio at all. `station.php` is that landing page.
+
+It resolves the signed-in account with `upr_login_user()` (in
+`panel/lib/selfservice.php`), which unlike `upr_account()` does not require an
+existing radio. It then renders one of three branches:
+
+| Account state | Page shows |
+|---|---|
+| Icecast station record | engine, port, mount, stream URL, links to the controls |
+| WHMSonic SHOUTcast radio | the engine, live status, and a note that it can be converted |
+| neither | the engine chooser and a create button |
+
+### Policy file
+
+`/etc/dradio/selfservice.json` decides what accounts may do. Root is never
+limited by it.
+
+```json
+{"enabled": true, "engines": ["icecast"], "max_stations_per_account": 1}
+```
+
+The installer writes this default only when the file does not exist, so a host
+that has turned self-service off keeps it off across upgrades.
+
+### The two root helpers
+
+Both follow the `dradio-ctl` pattern: they check `SUDO_USER` against the
+account they are asked to act on, so an account can only ever touch its own
+station. Every rule is re-checked there, never only in the page.
+
+| Helper | Does | Exit codes |
+|---|---|---|
+| `dradio-create <acct> --engine icecast [--public-url URL] [--json]` | provisions a station | 2 bad args, 3 not your account, 4 already has one, 5 self-service off, 6 engine not offered, 7 no such account, 8 provisioning failed |
+| `dradio-remove <acct> [--purge] [--json]` | removes a Disruptarian station, never a WHMSonic one | 3 not your account, 4 nothing to remove, 5 self-service off, 8 failed |
+
+`api/station.php` is deliberately separate from `api/panel.php`, because that
+endpoint requires an existing radio.
+
+### The CGI PHP trap
+
+`dr-provision` has `#!/usr/bin/env php`. Under `sudo` the environment is reset
+and `env php` can resolve to cPanel's **CGI** binary, which refuses CLI
+scripts with `Status: 403 Forbidden / CLI only`. The provisioner then exits 0
+with no station record, which looks like a silent failure.
+
+Both helpers now resolve a CLI PHP explicitly (`find_cli_php`) and fail loudly
+if the record is missing afterwards. Any new helper that shells out to a PHP
+script must do the same.
+
+### Verify
+
+```
+php tools/verify-p5.php          # page branches, create-button gating, page sweep
+php tools/test-p5-api.php drtest4   # full create/status/remove through the API
+```
+
+`test-p5-api.php` needs an account with no station; it creates and removes one.

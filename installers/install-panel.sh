@@ -43,8 +43,7 @@ install -m 0644 "$SRC"/engine/Engine.php "$SRC"/engine/ShoutcastAdapter.php \
                 "$SRC"/engine/IcecastAdapter.php "$ENG"/
 
 # ---------------------------------------------------------------- panel library
-install -m 0644 "$SRC"/panel/lib/config.php "$SRC"/panel/lib/layout.php \
-                "$SRC"/panel/lib/engine-bridge.php "$LIB"/
+install -m 0644 "$SRC"/panel/lib/*.php "$LIB"/
 
 # ---------------------------------------------------------------- cPanel pages
 install -m 0644 "$SRC"/panel/pages/*.php "$PLUGIN"/
@@ -60,11 +59,19 @@ if compgen -G "$SRC/panel/whm/*.php" >/dev/null; then
 fi
 
 # ---------------------------------------------------------------- service helper
-if [ -f "$SRC/provision/bin/dradio-ctl" ]; then
-  install -m 0755 "$SRC/provision/bin/dradio-ctl" "$HELPER"
+for h in dradio-ctl dradio-create dradio-remove; do
+  [ -f "$SRC/provision/bin/$h" ] && install -m 0755 "$SRC/provision/bin/$h" "/usr/local/sbin/$h"
+done
+
+# Self-service policy: never overwrite a policy the host already set.
+install -d -m 0755 /etc/dradio
+if [ -f "$SRC/provision/selfservice.json" ] && [ ! -f /etc/dradio/selfservice.json ]; then
+  install -m 0644 "$SRC/provision/selfservice.json" /etc/dradio/selfservice.json
+  echo "  policy  : /etc/dradio/selfservice.json (default, enabled)"
 fi
 if [ -f "$SRC/provision/sudoers/dradio-panel" ]; then
   install -m 0440 "$SRC/provision/sudoers/dradio-panel" /etc/sudoers.d/dradio-panel
+  visudo -c -f /etc/sudoers.d/dradio-panel >/dev/null || { echo "SUDOERS FAIL"; exit 1; }
 fi
 
 # ---------------------------------------------------------------- verify
