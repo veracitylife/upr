@@ -173,3 +173,32 @@ test1          icecast    port 8001  ON AIR
 - No AutoDJ yet. The next phase is a Liquidsoap unit per station
   (`dradio-autodj@.service`) reading the station's music directory and
   playlists.
+
+## Account-owned stations
+
+A customer station belongs to the cPanel account that runs it, not to a
+shared service user. `dr-provision` picks the model automatically:
+
+| Condition | Base dir | Unit runs as |
+|---|---|---|
+| `/home/<account>` exists | `/home/<account>/radio` | `<account>` |
+| no such home | `/var/lib/dradio/<account>` | `dradio` |
+
+Override either with `--run-as USER` and `--base-dir PATH`. The base dir must
+sit under the owner's home or under `/var/lib/dradio`; anything else, a
+relative path, or a path containing `..` is refused.
+
+What changes for an account-owned station:
+
+- `/etc/systemd/system/dradio@<account>.service.d/override.conf` sets
+  `User=`/`Group=` to the account and turns `ProtectHome` off, because the
+  base unit hides `/home` from the process. Removed on deprovision.
+- The config and the registry record are `root:<account> 0640`, so the panel,
+  running as that account, can read its own station and nothing else.
+- The station tree (logs, music, web) is owned by the account, so uploads and
+  logs need no root step.
+
+Verified 2026-12-13 with a throwaway account `drtest`: provisioned on 8002,
+unit ran as `drtest`, ON AIR through the panel bridge as `drtest`, other
+accounts got "No station", `dradio-ctl` refused a foreign account, and
+`remove --purge` cleared the tree, the drop-in, the config and the record.

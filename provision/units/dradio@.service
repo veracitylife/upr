@@ -1,0 +1,24 @@
+[Unit]
+Description=Disruptarian Radio Icecast station (%i)
+Documentation=https://github.com/veracitylife/upr
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dradio
+Group=dradio
+Environment=LD_LIBRARY_PATH=/opt/disruptarian-radio/stack/current/lib
+ExecStart=/opt/disruptarian-radio/stack/current/bin/icecast -c /etc/dradio/icecast/%i.xml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

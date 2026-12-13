@@ -10,9 +10,23 @@ require_once __DIR__ . '/IcecastConfig.php';
  * A station is four things on disk plus one systemd unit:
  *   /etc/dradio/stations/<account>.json   registry record (the panel reads this)
  *   /etc/dradio/icecast/<account>.xml     generated Icecast config
- *   /var/lib/dradio/<account>/logs        per-station logs
- *   /var/lib/dradio/<account>/music       media root for AutoDJ
+ *   <base_dir>/logs                       per-station logs
+ *   <base_dir>/music                      media root for AutoDJ
  *   dradio@<account>.service              the Icecast process for that station
+ *
+ * Two ownership models:
+ *
+ *   system   base_dir /var/lib/dradio/<account>, unit runs as the shared
+ *            'dradio' service user. Used for test stations and for any
+ *            station that has no matching account on the box.
+ *
+ *   account  base_dir /home/<account>/radio, unit runs as that account via a
+ *            per-station systemd drop-in. This is what a customer station is:
+ *            the panel, the uploads and the logs are all the account's own,
+ *            and one account cannot read another's files.
+ *
+ * The account model is chosen automatically when /home/<account> exists, or
+ * explicitly with --run-as / --base-dir.
  */
 final class StationProvisioner
 {
@@ -34,6 +48,8 @@ final class StationProvisioner
             throw new RuntimeException("Station '{$account}' already exists.");
         }
 
+        [$runAs, $baseDir, $owned] = $this->resolveOwner($account, $opts);
+
         $alloc = new PortAllocator($this->stationDir);
         $port  = isset($opts['port']) ? (int) $opts['port'] : $alloc->next();
 
@@ -48,7 +64,6 @@ final class StationProvisioner
         $adminPass  = $opts['admin_pass']  ?? $this->password();
         $relayPass  = $this->password();
 
-        $baseDir = $this->stateDir . '/' . $account;
         foreach (['', '/logs', '/music', '/web'] as $sub) {
             $this->run('mkdir -p ' . escapeshellarg($baseDir . $sub));
         }
@@ -71,11 +86,16 @@ final class StationProvisioner
         }
         @chmod($xmlPath, 0640);
 
-        // Own everything by the station user so Icecast can write logs.
-        $this->run('chown -R ' . escapeshellarg($this->runUser . ':' . $this->runUser) . ' '
+        // The station user owns its tree so Icecast can write logs and the
+        // panel can write uploads. The config stays root-owned and read-only
+        // to that group: it holds the passwords.
+        $this->run('chown -R ' . escapeshellarg($runAs . ':' . $runAs) . ' '
             . escapeshellarg($baseDir));
-        $this->run('chown root:' . escapeshellarg($this->runUser) . ' ' . escapeshellarg($xmlPath));
+        $this->run('chown root:' . escapeshellarg($runAs) . ' ' . escapeshellarg($xmlPath));
         $this->run('chmod 0640 ' . escapeshellarg($xmlPath));
+
+        // Account-owned stations need the unit to run as that account.
+        $this->writeDropIn($account, $runAs);
 
         $record = [
             'engine'       => 'icecast',
@@ -91,6 +111,8 @@ final class StationProvisioner
             'autodj_unit'  => 'dradio-autodj@' . $account . '.service',
             'base_dir'     => $baseDir,
             'config'       => $xmlPath,
+            'run_as'       => $runAs,
+            'account_owned' => $owned,
             'hostname'     => $opts['hostname'] ?? 'localhost',
             'public_url'   => (string) ($opts['public_url'] ?? ''),
             'created_at'   => date('c'),
@@ -100,7 +122,10 @@ final class StationProvisioner
         if (file_put_contents($jsonPath, json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n") === false) {
             throw new RuntimeException("Could not write {$jsonPath}");
         }
-        @chmod($jsonPath, 0600);
+        // Readable by the owning account: the panel runs as that account and
+        // resolves its station from this file.
+        $this->run('chown root:' . escapeshellarg($runAs) . ' ' . escapeshellarg($jsonPath));
+        $this->run('chmod 0640 ' . escapeshellarg($jsonPath));
 
         $this->run('systemctl daemon-reload');
         $this->run('systemctl enable --now ' . escapeshellarg($record['unit']));
@@ -182,12 +207,107 @@ final class StationProvisioner
     {
         $r = $this->require_($account);
         $this->run('systemctl disable --now ' . escapeshellarg($r['unit']));
+        $this->removeDropIn($account);
         @unlink($this->confDir . "/{$account}.xml");
         @unlink($this->stationDir . "/{$account}.json");
         $this->run('systemctl daemon-reload');
         if ($purge) {
             $this->run('rm -rf ' . escapeshellarg((string) $r['base_dir']));
         }
+    }
+
+    /**
+     * Works out which user owns the station and where its files live.
+     *
+     * @return array{0:string,1:string,2:bool} [run_as, base_dir, account_owned]
+     */
+    private function resolveOwner(string $account, array $opts): array
+    {
+        $home = '/home/' . $account;
+
+        $runAs = isset($opts['run_as']) && $opts['run_as'] !== ''
+            ? $this->cleanAccount((string) $opts['run_as'])
+            : (is_dir($home) ? $account : $this->runUser);
+
+        $owned = $runAs !== $this->runUser;
+
+        if ($owned && !$this->userExists($runAs)) {
+            throw new RuntimeException("No such user '{$runAs}'.");
+        }
+
+        $baseDir = isset($opts['base_dir']) && $opts['base_dir'] !== ''
+            ? rtrim((string) $opts['base_dir'], '/')
+            : ($owned ? $home . '/radio' : $this->stateDir . '/' . $account);
+
+        // A station may only live in its owner's home or in the service state
+        // dir. That stops a typo from pointing a station at /etc or at another
+        // account's home.
+        $allowed = $owned
+            ? [$home . '/', $this->stateDir . '/']
+            : [$this->stateDir . '/'];
+
+        if (!str_starts_with($baseDir, '/') || str_contains($baseDir, '..')) {
+            throw new InvalidArgumentException("Base dir must be an absolute path without '..': {$baseDir}");
+        }
+        $ok = false;
+        foreach ($allowed as $prefix) {
+            if (str_starts_with($baseDir . '/', $prefix)) {
+                $ok = true;
+                break;
+            }
+        }
+        if (!$ok) {
+            throw new InvalidArgumentException(
+                "Base dir {$baseDir} is outside the allowed roots (" . implode(', ', $allowed) . ').'
+            );
+        }
+
+        return [$runAs, $baseDir, $owned];
+    }
+
+    private function userExists(string $user): bool
+    {
+        $out = [];
+        $rc  = 0;
+        exec('id -u ' . escapeshellarg($user) . ' 2>/dev/null', $out, $rc);
+
+        return $rc === 0 && trim((string) ($out[0] ?? '')) !== '';
+    }
+
+    /**
+     * Per-station override so dradio@<account>.service runs as that account.
+     * ProtectHome must come off, or systemd hides /home from the process.
+     */
+    private function writeDropIn(string $account, string $runAs): void
+    {
+        $dir = $this->dropInDir($account);
+        if ($runAs === $this->runUser) {
+            $this->removeDropIn($account);
+            return;
+        }
+        $this->run('mkdir -p ' . escapeshellarg($dir));
+        $body = "[Service]\n"
+            . "User={$runAs}\n"
+            . "Group={$runAs}\n"
+            . "ProtectHome=false\n";
+        $file = $dir . '/override.conf';
+        if (file_put_contents($file, $body) === false) {
+            throw new RuntimeException("Could not write {$file}");
+        }
+        @chmod($file, 0644);
+    }
+
+    private function removeDropIn(string $account): void
+    {
+        $dir = $this->dropInDir($account);
+        if (is_dir($dir)) {
+            $this->run('rm -rf ' . escapeshellarg($dir));
+        }
+    }
+
+    private function dropInDir(string $account): string
+    {
+        return '/etc/systemd/system/' . $this->unitPrefix . $account . '.service.d';
     }
 
     private function require_(string $account): array

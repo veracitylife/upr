@@ -7,11 +7,17 @@ declare(strict_types=1);
  *
  *   dr-provision provision <account> [--engine icecast] [--port N] [--hostname H]
  *                                 [--max-listeners N] [--public-url URL]
+ *                                 [--run-as USER] [--base-dir PATH]
  *   dr-provision list
  *   dr-provision show <account>
  *   dr-provision start|stop|restart <account>
  *   dr-provision remove <account> [--purge]
  *   dr-provision ports
+ *
+ * With no --run-as/--base-dir a station whose /home/<account> exists is
+ * created account-owned: files under /home/<account>/radio and the unit runs
+ * as that account. Otherwise it is a system station under /var/lib/dradio
+ * running as the shared 'dradio' user.
  */
 
 require_once __DIR__ . '/../StationProvisioner.php';
@@ -40,7 +46,7 @@ $cmd  = array_shift($argv) ?? '';
 $pos = [];
 $opt = [];
 // Flags that take a value: accept both --flag=value and --flag value.
-$valueFlags = ['port', 'hostname', 'max-listeners', 'public-url', 'engine'];
+$valueFlags = ['port', 'hostname', 'max-listeners', 'public-url', 'engine', 'run-as', 'base-dir'];
 for ($i = 0; $i < count($argv); $i++) {
     $a = $argv[$i];
     if (!str_starts_with($a, '--')) {
@@ -66,10 +72,8 @@ try {
             $acct   = $pos[0] ?? fail('Usage: dr-provision provision <account>');
             $engine = is_string($opt['engine'] ?? null) ? strtolower($opt['engine']) : 'icecast';
             if ($engine === 'shoutcast') {
-                fail('SHOUTcast stations are created by WHMSonic on cPanel servers; this' . "
-"
-                   . 'provisioner builds Icecast stations only, because the SHOUTcast' . "
-"
+                fail('SHOUTcast stations are created by WHMSonic on cPanel servers; this' . "\n"
+                   . 'provisioner builds Icecast stations only, because the SHOUTcast' . "\n"
                    . 'DNAS cannot be redistributed with this panel.');
             }
             if ($engine !== 'icecast') {
@@ -80,14 +84,17 @@ try {
                 'hostname'      => is_string($opt['hostname'] ?? null) ? $opt['hostname'] : 'localhost',
                 'max_listeners' => isset($opt['max-listeners']) ? (int) $opt['max-listeners'] : 100,
                 'public_url'    => is_string($opt['public-url'] ?? null) ? rtrim($opt['public-url'], '/') : '',
+                'run_as'        => is_string($opt['run-as'] ?? null) ? $opt['run-as'] : '',
+                'base_dir'      => is_string($opt['base-dir'] ?? null) ? $opt['base-dir'] : '',
             ] + ['port' => null]);
-            out('Provisioned ' . $rec['account']);
+            out('Provisioned ' . $rec['account'] . ' (' . ($rec['account_owned'] ? 'account-owned' : 'system') . ')');
             out('  port        ' . $rec['port']);
             out('  stream      http://127.0.0.1:' . $rec['port'] . $rec['mount']);
             out('  admin       http://127.0.0.1:' . $rec['port'] . '/admin/');
             out('  admin pass  ' . $rec['admin_pass']);
             out('  source pass ' . $rec['source_pass']);
             out('  unit        ' . $rec['unit']);
+            out('  runs as     ' . $rec['run_as']);
             out('  music       ' . $rec['base_dir'] . '/music');
             break;
 
@@ -97,14 +104,15 @@ try {
                 out('No stations.');
                 break;
             }
-            printf("%-16s %-6s %-9s %-9s %s\n", 'ACCOUNT', 'PORT', 'STATUS', 'MOUNT', 'BASE');
+            printf("%-16s %-6s %-9s %-9s %-12s %s\n", 'ACCOUNT', 'PORT', 'STATUS', 'MOUNT', 'RUNS AS', 'BASE');
             foreach ($all as $r) {
                 printf(
-                    "%-16s %-6d %-9s %-9s %s\n",
+                    "%-16s %-6d %-9s %-9s %-12s %s\n",
                     $r['account'] ?? '',
                     (int) ($r['port'] ?? 0),
                     $r['status'] ?? '',
                     $r['mount'] ?? '',
+                    $r['run_as'] ?? 'dradio',
                     $r['base_dir'] ?? ''
                 );
             }
@@ -141,6 +149,7 @@ try {
             fail(
                 "Disruptarian Radio provisioning\n\n" .
                 "  dr-provision provision <account> [--port N] [--hostname H] [--max-listeners N]\n" .
+                "                                   [--public-url URL] [--run-as USER] [--base-dir PATH]\n" .
                 "  dr-provision list\n" .
                 "  dr-provision show <account>\n" .
                 "  dr-provision start|stop|restart <account>\n" .
