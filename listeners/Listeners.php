@@ -409,6 +409,7 @@ function dpr_listener_payload_locked(array $rows, string $stateFile): array
     $geoDirty = false;
 
     $grouped = [];
+    $cityTotals = [];
     $total = 0;
     foreach ($rows as $row) {
         $ip = (string)($row['ip'] ?? '');
@@ -436,9 +437,10 @@ function dpr_listener_payload_locked(array $rows, string $stateFile): array
         if ($geo['lat'] !== null && $geo['lng'] !== null) {
             $key = $geo['lat'] . ',' . $geo['lng'] . '|' . $city;
             if (!isset($grouped[$key])) {
-                $grouped[$key] = ['lat' => $geo['lat'], 'lng' => $geo['lng'], 'country' => $country, 'city' => $city, 'count' => 0];
+                $grouped[$key] = ['lat' => $geo['lat'], 'lng' => $geo['lng'], 'country' => $country, 'city' => $city, 'region' => (string)($geo['region'] ?? ''), 'count' => 0];
             }
             $grouped[$key]['count']++;
+            $cityTotals[$city] = (int)($cityTotals[$city] ?? 0) + 1;
         }
         $state['countries'][$country] = (int)($state['countries'][$country] ?? 0) + 1;
         $state['cities'][$city] = (int)($state['cities'][$city] ?? 0) + 1;
@@ -454,7 +456,7 @@ function dpr_listener_payload_locked(array $rows, string $stateFile): array
         $state['unique'] = array_slice($state['unique'], -5000, null, true);
     }
 
-    $locations = array_values($grouped);
+    $locations = dpr_listener_privacy_pass(array_values($grouped), $cityTotals);
     usort($locations, static fn(array $a, array $b): int => ($b['count'] <=> $a['count']) ?: strcasecmp($a['country'], $b['country']));
 
     dpr_listener_state_save($stateFile, $state);
@@ -520,4 +522,35 @@ function dpr_station_from_sc_conf(string $file, string $passFile = ''): array
         'admin_port' => $portbase,
         'admin_pass' => $pass,
     ];
+}
+
+/**
+ * Degrade singleton cities to region precision.
+ *
+ * A city holding exactly one listener across the whole roster is a town, and
+ * naming it pins a person. GeoLite2-City carries no population field, so
+ * listener count is the only size signal available. A singleton group keeps its
+ * place on the map at 0-decimal coordinates (about 110 km) but loses the town
+ * name, which is what makes it recognisable. Groups with two or more listeners
+ * are left alone: a shared place is not identifying.
+ *
+ * @param array<int,array<string,mixed>> $locations
+ * @param array<string,int>              $cityTotals
+ * @return array<int,array<string,mixed>>
+ */
+function dpr_listener_privacy_pass(array $locations, array $cityTotals): array
+{
+    foreach ($locations as $i => $loc) {
+        $city = (string)($loc['city'] ?? '');
+        if (($cityTotals[$city] ?? 0) > 1) {
+            unset($locations[$i]['region']);
+            continue;
+        }
+        $region = trim((string)($loc['region'] ?? ''));
+        $locations[$i]['city'] = $region !== '' ? $region : (string)($loc['country'] ?? '');
+        $locations[$i]['lat'] = ($loc['lat'] ?? null) === null ? null : round((float)$loc['lat'], 0);
+        $locations[$i]['lng'] = ($loc['lng'] ?? null) === null ? null : round((float)$loc['lng'], 0);
+        unset($locations[$i]['region']);
+    }
+    return $locations;
 }
