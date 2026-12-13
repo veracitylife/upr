@@ -163,14 +163,32 @@ dashboard, live, manage, tools.
 
 **P0 — done.** SHOUTcast panel, server-wide, WHMSonic companion, tested.
 
-**P1 — Engine abstraction.** Define the adapter interface, move every direct
+**P1 — Engine abstraction. DONE** (commit 1fa6549). Define the adapter interface, move every direct
 SHOUTcast call in the panel behind it, add `ShoutcastAdapter`. Panel behavior
 must be byte-identical after the change. No Icecast yet.
 
-**P2 — Icecast adapter and provisioning.** Install Icecast, write the config
+**P2 — Icecast adapter and provisioning. DONE** (commits 248b461, 1fa6549, 1334274, 18c5af4). Install Icecast, write the config
 generator, the port allocator, the systemd template units, station create/delete,
 start/stop/restart, listener list and kick, per-mount source passwords, listener
 caps. Verify with a test station playing a static file.
+
+
+### Status against the phases (updated 2026-12-13)
+
+| Plan phase | State |
+|---|---|
+| P0 SHOUTcast panel | done |
+| P1 engine abstraction | done |
+| P2 Icecast adapter and provisioning | done, including account-owned stations and self-service creation for every cPanel account |
+| P3 Liquidsoap AutoDJ | not started |
+| P4 standalone mode | not started |
+| P5 branding and redistribution | not started (brand file designed, not built) |
+| P6 migrate utahpirateradio | not started |
+
+P2 was delivered as five commits rather than one: the stack and provisioner,
+the engine bridge for the panel, account-owned stations, and the engine chooser
+with guarded self-service creation. What is still missing before an Icecast
+station is a real station rather than a working stream is the AutoDJ.
 
 **P3 — Liquidsoap AutoDJ.** Install Liquidsoap (decision below), write the `.liq`
 generator, map playlists and schedule blocks onto it, jingles, live DJ harbor with
