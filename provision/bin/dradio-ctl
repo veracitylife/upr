@@ -17,5 +17,10 @@ if [ "$CALLER" != "root" ] && [ "$CALLER" != "$ACCT" ]; then
 fi
 UNIT="dradio@${ACCT}.service"
 [ "$TARGET" = "autodj" ] && UNIT="dradio-autodj@${ACCT}.service"
-if [ "$ACTION" = "status" ]; then systemctl is-active "$UNIT"; exit $?; fi
+if [ "$ACTION" = "status" ]; then
+  if [ "$TARGET" = "autodj" ]; then
+    exec /usr/local/sbin/dradio-autodj-run "$ACCT" status
+  fi
+  systemctl is-active "$UNIT"; exit $?
+fi
 exec systemctl "$ACTION" "$UNIT"

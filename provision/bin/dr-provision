@@ -14,13 +14,26 @@ declare(strict_types=1);
  *   dr-provision remove <account> [--purge]
  *   dr-provision ports
  *
+ *   dr-provision autodj <account> [--enable|--disable] [--bitrate N]
+ *                                 [--jingle-every N] [--crossfade S]
+ *                                 [--runtime docker|native] [--no-start]
+ *   dr-provision autodj-start|autodj-stop|autodj-restart <account>
+ *   dr-provision autodj-status <account>
+ *   dr-provision autodj-scan <account>
+ *
  * With no --run-as/--base-dir a station whose /home/<account> exists is
  * created account-owned: files under /home/<account>/radio and the unit runs
  * as that account. Otherwise it is a system station under /var/lib/dradio
  * running as the shared 'dradio' user.
  */
 
+// cPanel's CLI php ships with display_errors=Off, which turns a missing
+// library or a typo into a silent exit 255. Never fail quietly.
+ini_set('display_errors', 'stderr');
+error_reporting(E_ALL);
+
 require_once __DIR__ . '/../StationProvisioner.php';
+require_once __DIR__ . '/../AutoDj.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -46,7 +59,10 @@ $cmd  = array_shift($argv) ?? '';
 $pos = [];
 $opt = [];
 // Flags that take a value: accept both --flag=value and --flag value.
-$valueFlags = ['port', 'hostname', 'max-listeners', 'public-url', 'engine', 'run-as', 'base-dir'];
+$valueFlags = [
+    'port', 'hostname', 'max-listeners', 'public-url', 'engine', 'run-as', 'base-dir',
+    'bitrate', 'jingle-every', 'crossfade', 'runtime', 'name', 'genre', 'description',
+];
 for ($i = 0; $i < count($argv); $i++) {
     $a = $argv[$i];
     if (!str_starts_with($a, '--')) {
@@ -65,6 +81,48 @@ for ($i = 0; $i < count($argv); $i++) {
 }
 
 $prov = new StationProvisioner();
+$dj   = new AutoDj();
+
+/** Builds the settings patch from the AutoDJ flags that were given. */
+function autodjPatch(array $opt): array
+{
+    $p = [];
+    if (isset($opt['enable'])) {
+        $p['enabled'] = true;
+    }
+    if (isset($opt['disable'])) {
+        $p['enabled'] = false;
+    }
+    foreach ([
+        'bitrate'      => 'int',
+        'jingle-every' => 'int',
+        'crossfade'    => 'float',
+    ] as $flag => $key) {
+        if (isset($opt[$flag]) && $opt[$flag] !== true) {
+            $p[$key] = $flag === 'crossfade' ? (float) $opt[$flag] : (int) $opt[$flag];
+        }
+    }
+    foreach (['runtime', 'name', 'genre', 'description'] as $k) {
+        if (isset($opt[$k]) && is_string($opt[$k])) {
+            $p[$k] = $opt[$k];
+        }
+    }
+
+    return $p;
+}
+
+function autodjReport(array $s, array $rec, AutoDj $dj): void
+{
+    out('AutoDJ ' . $rec['account']);
+    out('  enabled     ' . (($s['enabled'] ?? false) ? 'yes' : 'no'));
+    out('  runtime     ' . $s['runtime']);
+    out('  tracks      ' . ($s['tracks'] ?? 0) . ' in library, ' . ($s['jingles'] ?? 0) . ' jingles');
+    out('  bitrate     ' . $s['bitrate'] . ' kbps');
+    out('  crossfade   ' . $s['crossfade'] . 's');
+    out('  jingles     ' . ((int) $s['jingle_every'] > 0 ? 'one per ' . $s['jingle_every'] . ' tracks' : 'off'));
+    out('  unit        ' . $dj->unit($rec));
+    out('  running     ' . ($dj->active($rec) ? 'yes' : 'no'));
+}
 
 try {
     switch ($cmd) {
@@ -104,15 +162,16 @@ try {
                 out('No stations.');
                 break;
             }
-            printf("%-16s %-6s %-9s %-9s %-12s %s\n", 'ACCOUNT', 'PORT', 'STATUS', 'MOUNT', 'RUNS AS', 'BASE');
+            printf("%-16s %-6s %-9s %-9s %-12s %-9s %s\n", 'ACCOUNT', 'PORT', 'STATUS', 'MOUNT', 'RUNS AS', 'AUTODJ', 'BASE');
             foreach ($all as $r) {
                 printf(
-                    "%-16s %-6d %-9s %-9s %-12s %s\n",
+                    "%-16s %-6d %-9s %-9s %-12s %-9s %s\n",
                     $r['account'] ?? '',
                     (int) ($r['port'] ?? 0),
                     $r['status'] ?? '',
                     $r['mount'] ?? '',
                     $r['run_as'] ?? 'dradio',
+                    $dj->active($r) ? 'on' : 'off',
                     $r['base_dir'] ?? ''
                 );
             }
@@ -121,7 +180,11 @@ try {
         case 'show':
             $acct = $pos[0] ?? fail('Usage: dr-provision show <account>');
             $r    = $prov->record($acct) ?? fail("No station '{$acct}'.");
-            $r['status'] = $prov->unitActive((string) $r['unit']) ? 'running' : 'stopped';
+            $r['status']  = $prov->unitActive((string) $r['unit']) ? 'running' : 'stopped';
+            $r['autodj']  = [
+                'running'  => $dj->active($r),
+                'settings' => $dj->settings($r),
+            ];
             out(json_encode($r, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
             break;
 
@@ -133,8 +196,46 @@ try {
             out(ucfirst($cmd) . "ed {$acct}");
             break;
 
+        case 'autodj':
+            $acct = $pos[0] ?? fail('Usage: dr-provision autodj <account> [--enable|--disable]');
+            $rec  = $prov->record($acct) ?? fail("No station '{$acct}'.");
+            $patch = autodjPatch($opt);
+            $s = $dj->install($rec, $patch, !isset($opt['no-start']));
+            autodjReport($s, $rec, $dj);
+            break;
+
+        case 'autodj-start':
+        case 'autodj-stop':
+        case 'autodj-restart':
+            $acct = $pos[0] ?? fail("Usage: dr-provision {$cmd} <account>");
+            $rec  = $prov->record($acct) ?? fail("No station '{$acct}'.");
+            if (!is_file($dj->paths($rec)['script'])) {
+                fail("No AutoDJ configured for '{$acct}'. Run: dr-provision autodj {$acct}");
+            }
+            $verb = substr($cmd, 7);
+            $dj->{$verb}($rec);
+            out(ucfirst($verb) . "ed AutoDJ for {$acct}");
+            break;
+
+        case 'autodj-status':
+            $acct = $pos[0] ?? fail('Usage: dr-provision autodj-status <account>');
+            $rec  = $prov->record($acct) ?? fail("No station '{$acct}'.");
+            autodjReport($dj->settings($rec) + $dj->counts($rec), $rec, $dj);
+            break;
+
+        case 'autodj-scan':
+            $acct = $pos[0] ?? fail('Usage: dr-provision autodj-scan <account>');
+            $rec  = $prov->record($acct) ?? fail("No station '{$acct}'.");
+            $c = $dj->scan($rec);
+            out("Library rescan for {$acct}: {$c['music']} tracks, {$c['jingles']} jingles");
+            break;
+
         case 'remove':
             $acct = $pos[0] ?? fail('Usage: dr-provision remove <account> [--purge]');
+            $r = $prov->record($acct);
+            if ($r !== null) {
+                $dj->remove($r);
+            }
             $prov->deprovision($acct, isset($opt['purge']));
             out('Removed ' . $acct . (isset($opt['purge']) ? ' (purged)' : ''));
             break;
@@ -153,6 +254,12 @@ try {
                 "  dr-provision list\n" .
                 "  dr-provision show <account>\n" .
                 "  dr-provision start|stop|restart <account>\n" .
+                "  dr-provision autodj <account> [--enable|--disable] [--bitrate N]\n" .
+                "                                [--jingle-every N] [--crossfade S]\n" .
+                "                                [--runtime docker|native] [--no-start]\n" .
+                "  dr-provision autodj-start|autodj-stop|autodj-restart <account>\n" .
+                "  dr-provision autodj-status <account>\n" .
+                "  dr-provision autodj-scan <account>\n" .
                 "  dr-provision remove <account> [--purge]\n" .
                 "  dr-provision ports\n"
             );

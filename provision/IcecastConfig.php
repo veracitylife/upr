@@ -40,6 +40,10 @@ final class IcecastConfig
         $admPass  = $e($this->adminPass);
         $relPass  = $e($this->relayPass);
 
+        // Trusted-proxy marker socket needs its own port, unique per
+        // station, so derive it from the station port.
+        $proxyPort = $this->port + 5000 <= 65535 ? $this->port + 5000 : $this->port - 1000;
+
         // source-timeout 30: a source client that pauses briefly (ffmpeg
         // buffering, a DJ switching inputs) must not be dropped mid-show.
         return <<<XML
@@ -58,7 +62,6 @@ final class IcecastConfig
         <client-timeout>30</client-timeout>
         <header-timeout>15</header-timeout>
         <source-timeout>30</source-timeout>
-        <burst-on-connect>1</burst-on-connect>
         <burst-size>65535</burst-size>
     </limits>
 
@@ -69,9 +72,20 @@ final class IcecastConfig
         <admin-password>{$admPass}</admin-password>
     </authentication>
 
+    <!-- Local proxy socket: exists only to name 127.0.0.1 as a trusted
+         proxy. A cPanel relay forwards X-Forwarded-For, and without this
+         Icecast records every listener as 127.0.0.1 and the listener map
+         loses all geography. -->
+    <listen-socket id="localproxy">
+        <port>{$proxyPort}</port>
+        <bind-address>127.0.0.1</bind-address>
+        <client-address>127.0.0.1</client-address>
+    </listen-socket>
+
     <listen-socket>
         <port>{$port}</port>
         <bind-address>127.0.0.1</bind-address>
+        <trusted-proxy>#localproxy</trusted-proxy>
     </listen-socket>
 
     <http-headers>

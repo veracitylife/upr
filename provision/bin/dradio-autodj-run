@@ -1,0 +1,97 @@
+#!/bin/bash
+# Disruptarian Radio AutoDJ launcher.
+#
+# One place decides how Liquidsoap runs, so the systemd unit never has to know
+# and switching runtime is a setting rather than a unit rewrite.
+#
+#   dradio-autodj-run <account> start    start the container and confirm it stayed up
+#   dradio-autodj-run <account> stop     stop and remove it
+#   dradio-autodj-run <account> status   exit 0 only while it is actually running
+#   dradio-autodj-run <account> run      run a native binary in the foreground
+set -uo pipefail
+
+ACCT="${1:-}"
+MODE="${2:-status}"
+
+case "$ACCT" in
+  ''|*[!a-z0-9_-]*) echo "bad account" >&2; exit 2 ;;
+esac
+case "$MODE" in start|stop|status|run) ;; *) echo "bad mode" >&2; exit 2 ;; esac
+
+ENVF="/etc/dradio/autodj/${ACCT}.env"
+if [ ! -r "$ENVF" ]; then
+  echo "no AutoDJ environment for ${ACCT}" >&2
+  exit 4
+fi
+
+set -a
+# shellcheck disable=SC1090
+. "$ENVF"
+set +a
+
+NAME="dradio-autodj-${ACCT}"
+
+if [ ! -r "${DR_CONFIG:-}" ]; then
+  echo "AutoDJ script missing for ${ACCT}" >&2
+  exit 4
+fi
+
+running() {
+  /usr/bin/docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null | grep -q true
+}
+
+case "$MODE" in
+  start)
+    # Idempotent: a leftover container from an earlier run is cleared first, so
+    # a restart can never fail on a name conflict.
+    /usr/bin/docker rm -f "$NAME" >/dev/null 2>&1 || true
+
+    if [ "${DR_RUNTIME:-docker}" = "native" ]; then
+      echo "native runtime is started by the unit in run mode" >&2
+      exit 5
+    fi
+
+    # Runs as the station's own account so the generated script (0640
+    # root:<account>) and the media tree are readable, and nothing else is.
+    if ! /usr/bin/docker run -d --name "$NAME" \
+        --restart unless-stopped \
+        --network host \
+        --user "${DR_UID}:${DR_GID}" \
+        -e HOME=/tmp \
+        --tmpfs /tmp:rw,mode=1777 \
+        -v "${DR_BASE}:${DR_BASE}" \
+        --pull never \
+        "${DR_IMAGE}" "${DR_CONFIG}" >/dev/null; then
+      echo "docker run failed for ${ACCT}" >&2
+      exit 6
+    fi
+
+    # Liquidsoap loads its standard library before it connects, which takes a
+    # few seconds. If the container is gone after that, surface why.
+    for _ in $(seq 1 25); do
+      sleep 1
+      if ! running; then
+        echo "AutoDJ container exited shortly after start; last log lines:" >&2
+        /usr/bin/docker logs --tail 25 "$NAME" >&2 2>&1 || true
+        /usr/bin/docker rm -f "$NAME" >/dev/null 2>&1 || true
+        exit 7
+      fi
+    done
+    exit 0
+    ;;
+
+  stop)
+    /usr/bin/docker stop -t 10 "$NAME" >/dev/null 2>&1 || true
+    /usr/bin/docker rm -f "$NAME" >/dev/null 2>&1 || true
+    exit 0
+    ;;
+
+  status)
+    running
+    exit $?
+    ;;
+
+  run)
+    exec env HOME=/tmp "${DR_NATIVE}" "${DR_CONFIG}"
+    ;;
+esac

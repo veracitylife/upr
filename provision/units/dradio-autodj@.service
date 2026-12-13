@@ -1,0 +1,19 @@
+[Unit]
+Description=Disruptarian Radio AutoDJ (%i)
+Documentation=https://github.com/veracitylife/upr
+After=network-online.target dradio@%i.service
+Wants=network-online.target dradio@%i.service
+
+[Service]
+# The AutoDJ is a container, so the unit starts it and then tracks its state
+# rather than supervising a long-running foreground process. Docker's own
+# restart policy covers a crash; this unit covers start and stop.
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/dradio-autodj-run %i start
+ExecStop=/usr/local/sbin/dradio-autodj-run %i stop
+TimeoutStartSec=120
+TimeoutStopSec=40
+
+[Install]
+WantedBy=multi-user.target
