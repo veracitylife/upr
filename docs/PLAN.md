@@ -282,3 +282,34 @@ None of these block P1, which is pure refactor of what exists.
 P1: write the adapter interface, move the four engine-touching pages behind it,
 and prove the SHOUTcast panel still behaves identically. Then P2 begins with the
 Icecast config generator and a throwaway test station on port 8001.
+
+---
+
+## 12. QC log
+
+### QC round 1 — listener module, reviewed at 9d9eb68 (abb9334)
+
+Thoth raised five areas. Four were already closed by P6 (5f84723), which had
+fixed the listener module before this review landed; the review was pinned to a
+commit three behind HEAD. Disposition, checked against the working tree:
+
+| Finding | Status |
+|---|---|
+| `dpr_listener_geo()` returns its input address | Already closed in P6 |
+| Empty `<UID>` collapses unique count | Already closed in P6 (both parsers) |
+| Six `mmdblookup` forks per listener | Already closed in P6 (one call, plus a 6 h cache) |
+| Streams fallback parses a 200 error page as a roster | Already closed in P6 (status line checked) |
+| `config` / `base_dir` trusted from a record on disk | Already closed in P6 (prefix checks) |
+| Blank parsed admin password overwrites a stored one | Already closed in P6 |
+| Self-closing `<listener ... />` silently dropped | Already closed in P6 |
+| State read-modify-write not locked | Already closed in P6 (flock) |
+| Corrupt state resets the measurement window silently | Already closed in P6 (copy kept, logged) |
+| Tiny city names a person | **Open — fixed in abb9334** |
+
+The one open item: GeoLite2-City has no population field, so a city cannot be
+sized from the database. Listener count is the only available signal, so a city
+with exactly one listener across the roster now degrades to its region at
+0-decimal coordinates (about 110 km). Shared places are left untouched.
+
+Process note for future rounds: review the commit named as HEAD, and state which
+commit was read. A stale-commit review costs a full round trip.
