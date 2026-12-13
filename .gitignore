@@ -1,0 +1,8 @@
+# Build artifacts / vendored stack (installed to /opt, not tracked)
+stack/
+build/
+*.o
+*.log
+__pycache__/
+node_modules/
+.env
