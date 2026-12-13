@@ -1,0 +1,11 @@
+#!/bin/bash
+# Temporary test source for the UPR test station.
+set -e
+ACCT=${1:-test1}
+TRACK=${2:-/home/utahpradio/radio/musicbase/SaturdaySunday/State Incentivised Single-Parenthood in Ireland - Ryan Thompson on The Anti-Broadcast.mp3}
+CFG=/etc/dradio/stations/$ACCT.json
+SP=$(/usr/local/bin/php -r '$j=json_decode(file_get_contents("'"$CFG"'"),true); echo $j["source_pass"];')
+PORT=$(/usr/local/bin/php -r '$j=json_decode(file_get_contents("'"$CFG"'"),true); echo $j["port"];')
+exec /usr/bin/ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -vn -i "$TRACK" \
+  -c:a libmp3lame -b:a 128k -content_type audio/mpeg -f mp3 \
+  "icecast://source:${SP}@127.0.0.1:${PORT}/stream"

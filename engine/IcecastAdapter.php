@@ -81,6 +81,9 @@ final class IcecastAdapter implements EngineAdapter
         $title = trim((string) ($src['title'] ?? ''));
         $song  = $title;
         $name  = trim((string) ($src['server_name'] ?? ''));
+        if ($name === 'Unspecified name') {
+            $name = '';
+        }
         if ($title !== '' && $name !== '' && str_starts_with($title, $name)) {
             $song = trim(substr($title, strlen($name)), " \t-");
         }

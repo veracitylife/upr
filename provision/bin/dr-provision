@@ -1,0 +1,135 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+/**
+ * dr-provision - create, inspect and remove Disruptarian Radio stations.
+ *
+ *   dr-provision provision <account> [--port N] [--hostname H] [--max-listeners N]
+ *   dr-provision list
+ *   dr-provision show <account>
+ *   dr-provision start|stop|restart <account>
+ *   dr-provision remove <account> [--purge]
+ *   dr-provision ports
+ */
+
+require_once __DIR__ . '/../StationProvisioner.php';
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit("CLI only\n");
+}
+
+function out(string $s): void
+{
+    fwrite(STDOUT, $s . "\n");
+}
+
+function fail(string $s, int $code = 1): never
+{
+    fwrite(STDERR, $s . "\n");
+    exit($code);
+}
+
+$argv = $_SERVER['argv'];
+array_shift($argv);
+$cmd  = array_shift($argv) ?? '';
+
+// Split flags from positionals.
+$pos = [];
+$opt = [];
+foreach ($argv as $a) {
+    if (str_starts_with($a, '--')) {
+        $kv = substr($a, 2);
+        if (str_contains($kv, '=')) {
+            [$k, $v] = explode('=', $kv, 2);
+            $opt[$k] = $v;
+        } else {
+            $opt[$kv] = true;
+        }
+    } else {
+        $pos[] = $a;
+    }
+}
+
+$prov = new StationProvisioner();
+
+try {
+    switch ($cmd) {
+        case 'provision':
+            $acct = $pos[0] ?? fail('Usage: dr-provision provision <account>');
+            $rec  = $prov->provision($acct, [
+                'port'          => isset($opt['port']) ? (int) $opt['port'] : null,
+                'hostname'      => is_string($opt['hostname'] ?? null) ? $opt['hostname'] : 'localhost',
+                'max_listeners' => isset($opt['max-listeners']) ? (int) $opt['max-listeners'] : 100,
+            ] + ['port' => null]);
+            out('Provisioned ' . $rec['account']);
+            out('  port        ' . $rec['port']);
+            out('  stream      http://127.0.0.1:' . $rec['port'] . $rec['mount']);
+            out('  admin       http://127.0.0.1:' . $rec['port'] . '/admin/');
+            out('  admin pass  ' . $rec['admin_pass']);
+            out('  source pass ' . $rec['source_pass']);
+            out('  unit        ' . $rec['unit']);
+            out('  music       ' . $rec['base_dir'] . '/music');
+            break;
+
+        case 'list':
+            $all = $prov->all();
+            if (!$all) {
+                out('No stations.');
+                break;
+            }
+            printf("%-16s %-6s %-9s %-9s %s\n", 'ACCOUNT', 'PORT', 'STATUS', 'MOUNT', 'BASE');
+            foreach ($all as $r) {
+                printf(
+                    "%-16s %-6d %-9s %-9s %s\n",
+                    $r['account'] ?? '',
+                    (int) ($r['port'] ?? 0),
+                    $r['status'] ?? '',
+                    $r['mount'] ?? '',
+                    $r['base_dir'] ?? ''
+                );
+            }
+            break;
+
+        case 'show':
+            $acct = $pos[0] ?? fail('Usage: dr-provision show <account>');
+            $r    = $prov->record($acct) ?? fail("No station '{$acct}'.");
+            $r['status'] = $prov->unitActive((string) $r['unit']) ? 'running' : 'stopped';
+            out(json_encode($r, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            break;
+
+        case 'start':
+        case 'stop':
+        case 'restart':
+            $acct = $pos[0] ?? fail("Usage: dr-provision {$cmd} <account>");
+            $prov->{$cmd}($acct);
+            out(ucfirst($cmd) . "ed {$acct}");
+            break;
+
+        case 'remove':
+            $acct = $pos[0] ?? fail('Usage: dr-provision remove <account> [--purge]');
+            $prov->deprovision($acct, isset($opt['purge']));
+            out('Removed ' . $acct . (isset($opt['purge']) ? ' (purged)' : ''));
+            break;
+
+        case 'ports':
+            $a = new PortAllocator();
+            out('claimed: ' . json_encode($a->claimed()));
+            out('next:    ' . $a->next());
+            break;
+
+        default:
+            fail(
+                "Disruptarian Radio provisioning\n\n" .
+                "  dr-provision provision <account> [--port N] [--hostname H] [--max-listeners N]\n" .
+                "  dr-provision list\n" .
+                "  dr-provision show <account>\n" .
+                "  dr-provision start|stop|restart <account>\n" .
+                "  dr-provision remove <account> [--purge]\n" .
+                "  dr-provision ports\n"
+            );
+    }
+} catch (Throwable $e) {
+    fail('Error: ' . $e->getMessage());
+}

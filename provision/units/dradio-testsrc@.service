@@ -1,0 +1,13 @@
+[Unit]
+Description=Disruptarian Radio test source (%i)
+After=dradio@%i.service
+BindsTo=dradio@%i.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/dr-test-source %i
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
