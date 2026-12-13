@@ -184,6 +184,10 @@ caps. Verify with a test station playing a static file.
 | P4 standalone mode | not started |
 | P5 branding and redistribution | not started (brand file designed, not built) |
 | P6 migrate utahpirateradio | not started |
+| P9 public API and played log | not started |
+| P10 playlist engine and source chain | not started |
+| P11 schedule week grid | not started |
+| P12 station operations | not started |
 
 P2 was delivered as five commits rather than one: the stack and provisioner,
 the engine bridge for the panel, account-owned stations, and the engine chooser
@@ -279,9 +283,9 @@ None of these block P1, which is pure refactor of what exists.
 
 ## 11. Next concrete step
 
-P1: write the adapter interface, move the four engine-touching pages behind it,
-and prove the SHOUTcast panel still behaves identically. Then P2 begins with the
-Icecast config generator and a throwaway test station on port 8001.
+P9: pin the per-station Now Playing JSON contract, serve it from both engines
+through the engine bridge, and move every widget, embed and the listener map onto
+it. Then the played log from the engine log, then the three CLI commands.
 
 ---
 
@@ -313,3 +317,83 @@ with exactly one listener across the roster now degrades to its region at
 
 Process note for future rounds: review the commit named as HEAD, and state which
 commit was read. A stale-commit review costs a full round trip.
+
+## 13. Adoption backlog from the upstream survey
+
+2026-12-13. Thoth surveyed ten projects (AzuraCast, LibreTime, Airtime, Rivendell,
+OpenBroadcaster, Liquidsoap, Icecast, SHOUTcast DNAS, WHMSonic, SonicPanel).
+Report: `DPR-RESEARCH.md`. Headline: nothing is reusable. Every project worth
+reading is copyleft (AGPL-3 or GPL-2); every proprietary one ships no source.
+The only things taken are two wire formats, Icecast `status-json.xsl` and DNAS
+`viewxml`, which are data contracts, not code. This backlog is therefore a list
+of ideas, and every line below is written from scratch in plain PHP.
+
+### 13.1 Disposition of the twelve recommendations
+
+| # | Recommendation | Source | Disposition |
+|---|---|---|---|
+| 1 | Stable public Now Playing JSON per station | AzuraCast | **Adopt - P9** |
+| 2 | Schedule as a week grid | LibreTime | **Adopt - P11** |
+| 3 | Rule-built playlists (Smart Blocks) | LibreTime | **Adopt - P10** |
+| 4 | Per-station Remotes (relay another station) | AzuraCast | **Adopt, narrow - P12** |
+| 5 | Played log with pre/post diff | Rivendell | **Adopt - P9** |
+| 6 | Scheduled override / emergency pre-empt | OpenBroadcaster | **Adopt - P10** |
+| 7 | Source priority chain visible in the UI | Liquidsoap | **Adopt - P10** |
+| 8 | Canonical widget reading status-json.xsl + listclients | Icecast | **Already done** |
+| 9 | DNAS roster from viewxml page 3, prefer XFF | SHOUTcast DNAS | **Already done** |
+| 10 | CLI parity with the UI | AzuraCast | **Partly done - extend in P9** |
+| 11 | Download-on-demand station backup archive | AzuraCast | **Adopt - P12** |
+| 12 | Inline media metadata editing | AzuraCast | **Adopt, lowest - P12** |
+
+Items 8 and 9 are already how the panel works: every widget reads the Icecast
+mount and the DNAS roster, and the DNAS reader takes the real client address
+from `XFF` because the `.htaccess` relay makes `HOSTNAME` always 127.0.0.1.
+Item 10 is half there (`dr-provision`, `dradio-ctl`, `dr-test-source`), missing
+the backup, rebuild and stats-rollup commands.
+
+### 13.2 New phases
+
+**P9 - Public API and the played log.** One documented JSON contract per station
+at `/api/now-playing.php?station=<acct>`, served for both engines through the
+existing bridge, with a pinned field set: `station`, `mount`, `title`, `artist`,
+`listeners`, `peak`, `bitrate`, `format`, `on_air`, `source` (`live` or
+`autodj`), `server_time`, `history[]`. Every widget, embed and the listener map
+read this and nothing else. Alongside it a per-station played log built by
+tailing the engine log into SQLite, one row per track start, so the panel can
+prove what actually aired rather than what was scheduled. CLI gains `dr-backup`,
+`dr-rebuild`, `dr-stats`.
+
+**P10 - Playlist engine and source chain.** Rule-built playlists: a playlist can
+be defined by rules (genre, year range, play-count ceiling, not played recently)
+and the generator resolves it at deploy time, instead of the operator
+hand-ordering 800 files. A scheduled override window that pre-empts automation
+for a set period and logs what would have played. One page showing the live
+source chain in priority order (live DJ, jingle, playlist, relay), read from the
+generated `.liq` so what is displayed is what is running.
+
+**P11 - Schedule as a week grid.** Replace the scheduled-list table with a week
+grid: drag a show block onto a day and hour, resize it, click to edit. Hand-built
+in plain JS, no vendored library, so the panel stays dependency-free. The
+existing table stays as a list view for accessibility and for stations with many
+blocks.
+
+**P12 - Station operations.** Per-station Remotes as a config field: a station
+can relay another station's mount, displayed read-only in v1, editable later. A
+download-on-demand backup: one zip of config, playlists, schedule and jingles
+for the account to keep. Inline metadata editing on the files page, so a wrong
+title or artist is fixed in place instead of re-uploading.
+
+### 13.3 Decisions taken on the survey's open questions
+
+- **Now Playing contract:** pinned as the field set in P9. Adding a field is
+  allowed; renaming or removing one is a breaking change and needs a version
+  bump.
+- **Week grid:** hand-built. No vendored drag-and-drop library, so the panel
+  stays plain PHP plus plain JS.
+- **Remotes in v1:** config field plus read-only display only. Editing is later.
+- **DNAS versions:** v2 only for the `viewxml` roster. v1 has no page 3, so it
+  keeps the existing `7.html` fallback, which gives counts but no per-listener
+  addresses.
+- **Licence rule, standing:** no upstream file may ever be copied into DPR.
+  Ideas and wire formats only. A feature wanted from an AGPL project is rewritten
+  from its description, never lifted.
