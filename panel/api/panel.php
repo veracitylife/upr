@@ -1,29 +1,29 @@
 <?php
 /******* UPR panel JSON API. Every write action lives here. *******/
 declare(strict_types=1);
-/* UPR_WHM shim: when served from /uprpanel/ (WHM), take the account from the session. */
+/* UPR_WHM shim: when served from /dprpanel/ (WHM), take the account from the session. */
 $__sn = (string)($_SERVER['SCRIPT_NAME'] ?? '');
-if (!defined('UPR_WHM') && strpos($__sn, '/uprpanel/') === 0) {
+if (!defined('UPR_WHM') && strpos($__sn, '/dprpanel/') === 0) {
     define('UPR_WHM', 1);
-    define('UPR_BASE', '/uprpanel/');
-    @session_name('uprpanel_whm');
+    define('UPR_BASE', '/dprpanel/');
+    @session_name('dprpanel_whm');
     @session_start();
     if (!empty($_SESSION['upr_whm_acct'])) define('UPR_ACCOUNT', (string)$_SESSION['upr_whm_acct']);
 }
-require_once '/usr/local/upr/lib/config.php';
-require_once '/usr/local/upr/lib/layout.php';
+require_once '/usr/local/dpr/lib/config.php';
+require_once '/usr/local/dpr/lib/layout.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-if (session_status() !== PHP_SESSION_ACTIVE) { session_name(defined('UPR_WHM') ? 'uprpanel_whm' : 'uprpanel'); session_start(); }
+if (session_status() !== PHP_SESSION_ACTIVE) { session_name(defined('UPR_WHM') ? 'dprpanel_whm' : 'dprpanel'); session_start(); }
 upr_require_login(true);
 
 $raw = file_get_contents('php://input') ?: '';
 $in  = json_decode($raw, true);
 if (!is_array($in)) $in = $_POST;
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $tok = $_SERVER['HTTP_X_CSRF'] ?? ($in['_csrf'] ?? '');
     if (!hash_equals($_SESSION['upr_csrf'] ?? '', (string)$tok)) {
         http_response_code(403); echo json_encode(['error' => 'Bad CSRF token. Reload the page.']); exit;

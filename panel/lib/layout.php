@@ -57,7 +57,7 @@ function upr_layout_top(string $title, string $active, string $sub = ''): void {
   </nav>
   <div class="sidefoot">
     AutoDJ: <span style="color:<?= $auto ? 'var(--green)' : 'var(--red2)' ?>"><?= $auto ? 'running' : 'stopped' ?></span>
-    <?php if (defined('UPR_WHM')): ?><a href="/cgi/uprpanel/index.php">All radios</a><?php else: ?><a href="/frontend/jupiter/index.html">cPanel</a><?php endif; ?>
+    <?php if (defined('UPR_WHM')): ?><a href="/dprpanel/index.php">All radios</a><?php else: ?><a href="/frontend/jupiter/index.html">cPanel</a><?php endif; ?>
   </div>
 </aside>
 <main class="main">
@@ -86,11 +86,11 @@ function upr_layout_bottom(): void {
 }
 
 function flash_set(string $type, string $msg): void {
-    if (session_status() !== PHP_SESSION_ACTIVE) { @session_name(defined('UPR_WHM') ? 'uprpanel_whm' : 'uprpanel'); @session_start(); }
+    if (session_status() !== PHP_SESSION_ACTIVE) { @session_name(defined('UPR_WHM') ? 'dprpanel_whm' : 'dprpanel'); @session_start(); }
     $_SESSION['upr_flash'] = ['t'=>$type, 'm'=>$msg];
 }
 function flash_render(): void {
-    if (session_status() !== PHP_SESSION_ACTIVE) { @session_name(defined('UPR_WHM') ? 'uprpanel_whm' : 'uprpanel'); @session_start(); }
+    if (session_status() !== PHP_SESSION_ACTIVE) { @session_name(defined('UPR_WHM') ? 'dprpanel_whm' : 'dprpanel'); @session_start(); }
     if (empty($_SESSION['upr_flash'])) return;
     $f = $_SESSION['upr_flash']; unset($_SESSION['upr_flash']);
     $cls = $f['t'] === 'good' ? 'good' : ($f['t'] === 'bad' ? 'bad' : 'info');

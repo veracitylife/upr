@@ -11,23 +11,23 @@ declare(strict_types=1);
  * file never decides on its own whether an action is allowed.
  */
 $__sn = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
-if (!defined('UPR_WHM') && strpos($__sn, '/uprpanel/') === 0) {
+if (!defined('UPR_WHM') && strpos($__sn, '/dprpanel/') === 0) {
     define('UPR_WHM', 1);
-    define('UPR_BASE', '/uprpanel/');
-    @session_name('uprpanel_whm');
+    define('UPR_BASE', '/dprpanel/');
+    @session_name('dprpanel_whm');
     @session_start();
     if (!empty($_SESSION['upr_whm_acct'])) {
         define('UPR_ACCOUNT', (string) $_SESSION['upr_whm_acct']);
     }
 }
-require_once '/usr/local/upr/lib/config.php';
-require_once '/usr/local/upr/lib/selfservice.php';
+require_once '/usr/local/dpr/lib/config.php';
+require_once '/usr/local/dpr/lib/selfservice.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
-    @session_name(defined('UPR_WHM') ? 'uprpanel_whm' : 'uprpanel');
+    @session_name(defined('UPR_WHM') ? 'dprpanel_whm' : 'dprpanel');
     @session_start();
 }
 

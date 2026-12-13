@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
-require_once '/usr/local/upr/lib/config.php';
-require_once '/usr/local/upr/lib/layout.php';
+require_once '/usr/local/dpr/lib/config.php';
+require_once '/usr/local/dpr/lib/layout.php';
 upr_require_login();
 
 $state = upr_state();

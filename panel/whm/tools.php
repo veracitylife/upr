@@ -1,3 +1,3 @@
 <?php
 require __DIR__ . '/_boot.php';
-require '/usr/local/cpanel/base/frontend/jupiter/uprpanel/tools.php';
+require '/usr/local/cpanel/base/frontend/jupiter/dprpanel/tools.php';

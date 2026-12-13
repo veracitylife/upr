@@ -3,15 +3,19 @@
  * DPR / UPR shared listener module.
  *
  * One engine-agnostic reader for a station's listener roster (Icecast or
- * SHOUTcast DNAS), plus GeoLite2 lookup and the map payload shape that
+ * SHOUTcast DNAS v1/v2), plus GeoLite2 lookup and the map payload shape that
  * disruptarian.com/api/listener-locations.php already serves, so a panel on
  * either engine can feed the existing map front end unchanged.
+ *
+ * Privacy: the payload is aggregates only. No IP address, user agent or
+ * player detail leaves this module, and coordinates are rounded.
  *
  * No extensions beyond curl (streams fallback), no composer.
  */
 
 const DPR_GEO_CITY = '/usr/share/GeoIP/GeoLite2-City.mmdb';
 const DPR_GEO_COUNTRY = '/usr/share/GeoIP/GeoLite2-Country.mmdb';
+const DPR_GEO_TTL = 21600; // seconds a cached geolocation is reused
 
 function dpr_http(string $url, ?string $user = null, ?string $pass = null, int $timeout = 5): ?string
 {
@@ -32,12 +36,24 @@ function dpr_http(string $url, ?string $user = null, ?string $pass = null, int $
         curl_close($ch);
         return ($body !== false && $code >= 200 && $code < 300) ? (string)$body : null;
     }
+
+    // Streams fallback. ignore_errors keeps the body of a 4xx/5xx response,
+    // so the status line has to be checked or an error page parses as a roster.
     $header = ($user !== null && $user !== '')
         ? 'Authorization: Basic ' . base64_encode($user . ':' . (string)$pass) . "\r\n"
         : '';
     $ctx = stream_context_create(['http' => ['timeout' => $timeout, 'ignore_errors' => true, 'header' => $header]]);
     $body = @file_get_contents($url, false, $ctx);
-    return $body === false ? null : (string)$body;
+    if ($body === false) {
+        return null;
+    }
+    if (isset($http_response_header[0]) && preg_match('#^HTTP/\S+\s+(\d{3})#', $http_response_header[0], $m)) {
+        $status = (int)$m[1];
+        if ($status < 200 || $status >= 300) {
+            return null;
+        }
+    }
+    return (string)$body;
 }
 
 function dpr_xml_tag(string $block, string $tag): string
@@ -52,6 +68,10 @@ function dpr_xml_tag(string $block, string $tag): string
 /**
  * Icecast: GET /admin/listclients?mount=/stream with basic auth.
  * Returns rows: id, ip, useragent, connected, protocol.
+ *
+ * A listener normally arrives as a child-element block. Some builds emit a
+ * self-closing tag instead, which would otherwise drop that listener silently,
+ * so both shapes are handled and attributes are read for the self-closing one.
  */
 function dpr_listeners_icecast(array $station): array
 {
@@ -64,50 +84,92 @@ function dpr_listeners_icecast(array $station): array
         return [];
     }
     $rows = [];
-    if (preg_match_all('#<listener\b[^>]*>(.*?)</listener>#s', $xml, $blocks)) {
-        foreach ($blocks[1] as $block) {
+    if (!preg_match_all('#<listener\b([^>]*?)(?:/>|>(.*?)</listener>)#s', $xml, $sets, PREG_SET_ORDER)) {
+        return [];
+    }
+    foreach ($sets as $set) {
+        $attrs = (string)($set[1] ?? '');
+        $block = (string)($set[2] ?? '');
+        if ($block === '') {
+            $attr = static function (string $name) use ($attrs): string {
+                return preg_match('#\b' . preg_quote($name, '#') . '\s*=\s*"([^"]*)"#i', $attrs, $a) ? $a[1] : '';
+            };
             $rows[] = [
-                'id' => dpr_xml_tag($block, 'id'),
-                'ip' => dpr_xml_tag($block, 'ip'),
-                'useragent' => dpr_xml_tag($block, 'useragent'),
-                'connected' => (int)dpr_xml_tag($block, 'connected'),
-                'protocol' => dpr_xml_tag($block, 'protocol'),
+                'id' => $attr('id'),
+                'ip' => $attr('ip'),
+                'useragent' => $attr('useragent'),
+                'connected' => (int)$attr('connected'),
+                'protocol' => $attr('protocol'),
             ];
+            continue;
         }
+        $rows[] = [
+            'id' => dpr_xml_tag($block, 'id'),
+            'ip' => dpr_xml_tag($block, 'ip'),
+            'useragent' => dpr_xml_tag($block, 'useragent'),
+            'connected' => (int)dpr_xml_tag($block, 'connected'),
+            'protocol' => dpr_xml_tag($block, 'protocol'),
+        ];
     }
     return $rows;
 }
 
 /**
- * SHOUTcast DNAS: admin.cgi?sid=1&mode=viewxml&page=3.
+ * SHOUTcast listener XML. Works for DNAS v2 (sid=1) and v1 (no sid).
  * Behind the .htaccess relay HOSTNAME is always 127.0.0.1 and the real
- * address arrives in <XFF>, so XFF wins when present.
+ * address arrives in <XFF>, so XFF wins when present. DNAS v1 has no XFF
+ * field and puts the real address in HOSTNAME, which the same fallback covers.
  */
+function dpr_parse_shoutcast_listeners(string $xml): array
+{
+    if (!preg_match_all('#<LISTENER>(.*?)</LISTENER>#s', $xml, $blocks)) {
+        return [];
+    }
+    $rows = [];
+    foreach ($blocks[1] as $block) {
+        $hostname = dpr_xml_tag($block, 'HOSTNAME');
+        $xff = dpr_xml_tag($block, 'XFF');
+        $ip = $xff !== '' ? $xff : $hostname;
+        $uid = dpr_xml_tag($block, 'UID');
+        $rows[] = [
+            // An empty <UID> must fall back to the address, or every such
+            // listener collapses into one entry in the unique count.
+            'id' => $uid !== '' ? $uid : $ip,
+            'ip' => $ip,
+            'useragent' => dpr_xml_tag($block, 'USERAGENT'),
+            'connected' => (int)dpr_xml_tag($block, 'CONNECTTIME'),
+            'protocol' => 'http',
+        ];
+    }
+    return $rows;
+}
+
 function dpr_listeners_shoutcast(array $station): array
 {
     $host = (string)($station['host'] ?? '127.0.0.1');
     $port = (int)($station['admin_port'] ?? ($station['portbase'] ?? 8000));
     $pass = (string)($station['admin_pass'] ?? '');
-    $url = sprintf('http://%s:%d/admin.cgi?sid=1&mode=viewxml&page=3&pass=%s', $host, $port, rawurlencode($pass));
-    $xml = dpr_http($url);
-    if ($xml === null) {
-        return [];
-    }
-    $rows = [];
-    if (preg_match_all('#<LISTENER>(.*?)</LISTENER>#s', $xml, $blocks)) {
-        foreach ($blocks[1] as $block) {
-            $hostname = dpr_xml_tag($block, 'HOSTNAME');
-            $xff = dpr_xml_tag($block, 'XFF');
-            $rows[] = [
-                'id' => dpr_xml_tag($block, 'UID'),
-                'ip' => $xff !== '' ? $xff : $hostname,
-                'useragent' => dpr_xml_tag($block, 'USERAGENT'),
-                'connected' => (int)dpr_xml_tag($block, 'CONNECTTIME'),
-                'protocol' => 'http',
-            ];
+
+    // DNAS v2 wants sid; v1 has no sid and ignores it on some builds, so try
+    // v2 first and fall back to the v1 URL shape when that yields no roster.
+    foreach ([true, false] as $useSid) {
+        $url = sprintf(
+            'http://%s:%d/admin.cgi?%smode=viewxml&page=3&pass=%s',
+            $host,
+            $port,
+            $useSid ? 'sid=1&' : '',
+            rawurlencode($pass)
+        );
+        $xml = dpr_http($url);
+        if ($xml === null || $xml === '') {
+            continue;
+        }
+        $rows = dpr_parse_shoutcast_listeners($xml);
+        if ($rows) {
+            return $rows;
         }
     }
-    return $rows;
+    return [];
 }
 
 /** Roster for any configured station. */
@@ -118,50 +180,112 @@ function dpr_listeners(array $station): array
         : dpr_listeners_icecast($station);
 }
 
-/** One mmdblookup path, e.g. ['country','names','en']. Empty string when absent. */
-function dpr_mmdb(string $ip, array $path, string $db = DPR_GEO_CITY): string
+/**
+ * One mmdblookup call for the whole record, flattened to 'a/b/c' => value.
+ *
+ * mmdblookup prints a two-space-indented tree; a line ending in ':' is a key
+ * at that depth, a line ending in '<type>' is a value. Array elements are
+ * indexed 0,1,2 in the path, which is enough for subdivisions[0].
+ *
+ * Calling once instead of once per field matters: at 100 listeners the old
+ * shape forked 600 processes per poll.
+ */
+function dpr_mmdb_record(string $ip, string $db = DPR_GEO_CITY): array
 {
     if (!is_file($db) || !function_exists('exec')) {
-        return '';
+        return [];
     }
     if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-        return '';
+        return [];
     }
-    $cmd = 'mmdblookup --file ' . escapeshellarg($db) . ' --ip ' . escapeshellarg($ip);
-    foreach ($path as $key) {
-        $cmd .= ' ' . escapeshellarg((string)$key);
-    }
-    $cmd .= ' 2>/dev/null';
+    $cmd = 'mmdblookup --file ' . escapeshellarg($db) . ' --ip ' . escapeshellarg($ip) . ' 2>/dev/null';
     $out = [];
     $code = 0;
     @exec($cmd, $out, $code);
     if ($code !== 0 || !$out) {
-        return '';
+        return [];
     }
-    $flat = implode("\n", $out);
-    if (preg_match('/"((?:[^"\\\\]|\\\\.)*)"\s*<utf8_string>/', $flat, $m)) {
-        return $m[1];
+
+    $flat = [];
+    $path = [];
+    $arrays = [];
+    foreach ($out as $line) {
+        $t = trim($line);
+        if ($t === '') {
+            continue;
+        }
+        $indent = strlen($line) - strlen(ltrim($line));
+        $depth = intdiv($indent, 2);
+
+        if ($t === '{') {
+            // An object opening directly inside an array is element N.
+            if (isset($arrays[$depth - 1])) {
+                $path = array_slice($path, 0, $depth, true);
+                $path[$depth] = (string)$arrays[$depth - 1];
+                $arrays[$depth - 1]++;
+            }
+            continue;
+        }
+        if ($t === '}') {
+            $path = array_slice($path, 0, $depth, true);
+            continue;
+        }
+        if ($t === '[') {
+            $arrays[$depth] = 0;
+            continue;
+        }
+        if ($t === ']') {
+            unset($arrays[$depth]);
+            continue;
+        }
+        if (preg_match('/^"((?:[^"\\\\]|\\\\.)*)"\s*:\s*$/', $t, $m)) {
+            $path = array_slice($path, 0, $depth, true);
+            $path[$depth] = $m[1];
+            continue;
+        }
+        if (preg_match('/^(.*?)\s*<([a-z0-9_]+)>$/', $t, $m)) {
+            $value = $m[1];
+            if ($m[2] === 'utf8_string' && strlen($value) >= 2 && $value[0] === '"' && substr($value, -1) === '"') {
+                $value = strtr(substr($value, 1, -1), ['\\\\' => '\\', '\\"' => '"']);
+            }
+            $key = [];
+            foreach ($path as $d => $k) {
+                if ($d < $depth) {
+                    $key[$d] = $k;
+                }
+            }
+            if (!$key) {
+                continue;
+            }
+            ksort($key);
+            $flat[implode('/', $key)] = $value;
+        }
     }
-    if (preg_match('/^\s*(-?[0-9]+(?:\.[0-9]+)?)\s*<double>/m', $flat, $m)) {
-        return $m[1];
-    }
-    return '';
+    return $flat;
 }
 
-/** Geolocate one listener address. Coordinates are rounded for privacy. */
+/**
+ * Geolocate one listener address. Coordinates are rounded for privacy.
+ * The address itself is deliberately not part of the result, so a caller
+ * cannot leak it by accident.
+ */
 function dpr_listener_geo(string $ip): array
 {
-    $country = dpr_mmdb($ip, ['country', 'names', 'en']);
-    $code = dpr_mmdb($ip, ['country', 'iso_code']);
-    $city = dpr_mmdb($ip, ['city', 'names', 'en']);
-    $region = dpr_mmdb($ip, ['subdivisions', '0', 'names', 'en']);
-    $lat = dpr_mmdb($ip, ['location', 'latitude']);
-    $lon = dpr_mmdb($ip, ['location', 'longitude']);
-    if ($country === '' && $code !== '') {
-        $country = dpr_mmdb($ip, ['country', 'names', 'en'], DPR_GEO_COUNTRY);
+    $rec = dpr_mmdb_record($ip);
+    $country = (string)($rec['country/names/en'] ?? '');
+    $code = (string)($rec['country/iso_code'] ?? '');
+    $city = (string)($rec['city/names/en'] ?? '');
+    $region = (string)($rec['subdivisions/0/names/en'] ?? '');
+    $lat = (string)($rec['location/latitude'] ?? '');
+    $lon = (string)($rec['location/longitude'] ?? '');
+    if ($country === '' && is_file(DPR_GEO_COUNTRY)) {
+        $alt = dpr_mmdb_record($ip, DPR_GEO_COUNTRY);
+        $country = (string)($alt['country/names/en'] ?? '');
+        if ($code === '') {
+            $code = (string)($alt['country/iso_code'] ?? '');
+        }
     }
     return [
-        'ip' => $ip,
         'country' => $country,
         'country_code' => $code,
         'city' => $city,
@@ -169,6 +293,27 @@ function dpr_listener_geo(string $ip): array
         'lat' => $lat === '' ? null : round((float)$lat, 1),
         'lng' => $lon === '' ? null : round((float)$lon, 1),
     ];
+}
+
+/** Geolocation cache, keyed by a hash so the file never holds addresses. */
+function dpr_geo_cache_load(string $file): array
+{
+    if (!is_file($file)) {
+        return [];
+    }
+    $raw = json_decode((string)@file_get_contents($file), true);
+    return is_array($raw) ? $raw : [];
+}
+
+function dpr_geo_cache_save(string $file, array $cache): void
+{
+    if (count($cache) > 4000) {
+        $cache = array_slice($cache, -2000, null, true);
+    }
+    $tmp = $file . '.tmp';
+    if (@file_put_contents($tmp, json_encode($cache, JSON_UNESCAPED_SLASHES)) !== false) {
+        @rename($tmp, $file);
+    }
 }
 
 function dpr_listener_state(string $file): array
@@ -184,8 +329,18 @@ function dpr_listener_state(string $file): array
     if (!is_file($file)) {
         return $blank;
     }
-    $state = json_decode((string)@file_get_contents($file), true);
-    return is_array($state) ? array_merge($blank, $state) : $blank;
+    $raw = (string)@file_get_contents($file);
+    $state = json_decode($raw, true);
+    if (is_array($state)) {
+        return array_merge($blank, $state);
+    }
+    // An unreadable state file used to reset the measurement window with no
+    // trace. Keep a copy for inspection and log it instead of failing silently.
+    if ($raw !== '') {
+        @file_put_contents($file . '.corrupt-' . gmdate('YmdHis'), $raw);
+        error_log('dpr_listener_state: unreadable state ' . $file . ', copy preserved');
+    }
+    return $blank;
 }
 
 function dpr_listener_state_save(string $file, array $state): void
@@ -213,15 +368,46 @@ function dpr_top(array $counts, int $limit): array
 /**
  * Build the map payload for a station and persist the running totals.
  * Same keys as disruptarian.com/api/listener-locations.php.
+ *
+ * The endpoint is world-callable, so the read-modify-write of the state file
+ * runs under an exclusive lock: two concurrent polls would otherwise
+ * double-count countries and cities.
  */
 function dpr_listener_payload(array $rows, string $stateFile): array
+{
+    $lock = null;
+    $dir = dirname($stateFile);
+    if (is_dir($dir) && is_writable($dir)) {
+        $lock = @fopen($stateFile . '.lock', 'c');
+        if ($lock) {
+            @flock($lock, LOCK_EX);
+        }
+    }
+    try {
+        return dpr_listener_payload_locked($rows, $stateFile);
+    } finally {
+        if ($lock) {
+            @flock($lock, LOCK_UN);
+            @fclose($lock);
+        }
+    }
+}
+
+function dpr_listener_payload_locked(array $rows, string $stateFile): array
 {
     // PHP 8.4 on this box ships serialize_precision=100, which prints
     // rounded coordinates as 143.1999999999999886. Shortest round-trip
     // form keeps the map payload readable and stable.
-    ini_set("serialize_precision", "-1");
+    ini_set('serialize_precision', '-1');
+
     $state = dpr_listener_state($stateFile);
     $now = gmdate('c');
+    $nowTs = time();
+
+    $geoCacheFile = dirname($stateFile) . '/geo-cache.json';
+    $geoCache = dpr_geo_cache_load($geoCacheFile);
+    $geoDirty = false;
+
     $grouped = [];
     $total = 0;
     foreach ($rows as $row) {
@@ -229,12 +415,24 @@ function dpr_listener_payload(array $rows, string $stateFile): array
         if ($ip === '') {
             continue;
         }
-        $geo = dpr_listener_geo($ip);
+        $h = hash('sha256', $ip);
+        if (isset($geoCache[$h]['g']) && ($nowTs - (int)($geoCache[$h]['t'] ?? 0)) < DPR_GEO_TTL) {
+            $geo = (array)$geoCache[$h]['g'];
+        } else {
+            $geo = dpr_listener_geo($ip);
+            $geoCache[$h] = ['g' => $geo, 't' => $nowTs];
+            $geoDirty = true;
+        }
+
         $total++;
-        $id = (string)($row['id'] ?? $ip);
+        $id = (string)($row['id'] ?? '');
+        if ($id === '') {
+            $id = $ip;
+        }
         $state['unique'][$id] = true;
-        $country = $geo['country'] !== '' ? $geo['country'] : 'Unknown country';
-        $city = $geo['city'] !== '' ? $geo['city'] : 'Near ' . $country;
+
+        $country = ($geo['country'] ?? '') !== '' ? (string)$geo['country'] : 'Unknown country';
+        $city = ($geo['city'] ?? '') !== '' ? (string)$geo['city'] : 'Near ' . $country;
         if ($geo['lat'] !== null && $geo['lng'] !== null) {
             $key = $geo['lat'] . ',' . $geo['lng'] . '|' . $city;
             if (!isset($grouped[$key])) {
@@ -244,16 +442,26 @@ function dpr_listener_payload(array $rows, string $stateFile): array
         }
         $state['countries'][$country] = (int)($state['countries'][$country] ?? 0) + 1;
         $state['cities'][$city] = (int)($state['cities'][$city] ?? 0) + 1;
-        if ($geo['country_code'] !== '') {
+        if (($geo['country_code'] ?? '') !== '') {
             $state['recent'][$id] = ['country' => $country, 'city' => $city, 'at' => $now];
         }
     }
+
     if (count($state['recent']) > 200) {
         $state['recent'] = array_slice($state['recent'], -200, null, true);
     }
+    if (count($state['unique']) > 5000) {
+        $state['unique'] = array_slice($state['unique'], -5000, null, true);
+    }
+
     $locations = array_values($grouped);
     usort($locations, static fn(array $a, array $b): int => ($b['count'] <=> $a['count']) ?: strcasecmp($a['country'], $b['country']));
+
     dpr_listener_state_save($stateFile, $state);
+    if ($geoDirty) {
+        dpr_geo_cache_save($geoCacheFile, $geoCache);
+    }
+
     return [
         'ok' => true,
         'generated_at' => $now,

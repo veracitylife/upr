@@ -23,9 +23,10 @@ Runs as a cPanel/WHM add-on beside WHMSonic, or standalone on a plain VPS.
 |---|---|
 | P1 — engine adapter layer | Done. Verified live against utahpradio (SHOUTcast 9300). |
 | P2 — Icecast stack and provisioning | Done. Icecast 2.5.0 built from source, provisioner written, test station on 8001 serving audio. |
-| P3 — panel UI on the adapter layer | Not started |
+| P3 — panel UI on the adapter layer | Done. 18 pages, every page verified against a live SHOUTcast station with zero PHP errors. |
+| P3.1 — listener map module | Done. `listeners/`, engine-agnostic, Icecast and SHOUTcast v1/v2, GeoLite2, aggregates only. |
+| P5 — cPanel/WHM add-on packaging | Done. `installers/install-panel.sh` installs the plugin, the WHM companion and the cPanel entry. |
 | P4 — AutoDJ (Liquidsoap) | Not started |
-| P5 — cPanel/WHM add-on packaging | Not started |
 | P6 — standalone installer and branding | Not started |
 
 ## Quick start
@@ -43,9 +44,21 @@ php engine/test.php myaccount
 
 ## Baseline
 
-The working SHOUTcast panel lives at `/usr/local/upr` and
+The earlier SHOUTcast panel lives at `/usr/local/upr` and
 `/usr/local/cpanel/base/frontend/jupiter/uprpanel`. This project supersedes it
 and keeps SHOUTcast support as one engine behind the same interface.
+
+DPR installs to its own tree so the two can coexist while DPR is proven:
+
+| What | Where |
+|---|---|
+| engine + library + listeners | `/usr/local/dpr/{engine,lib,listeners}` |
+| cPanel plugin | `/usr/local/cpanel/base/frontend/jupiter/dprpanel` |
+| cPanel entry | `.../jupiter/dynamicui/dynamicui_dprpanel.conf` |
+| WHM companion | `/usr/local/cpanel/whostmgr/docroot/dprpanel` |
+
+Install or refresh with `sudo installers/install-panel.sh`. `--check` lints
+without changing anything.
 
 ## Notes that cost time
 

@@ -12,7 +12,7 @@ declare(strict_types=1);
  * Run as root on the server.
  */
 
-$PLUGIN = '/usr/local/cpanel/base/frontend/jupiter/uprpanel';
+$PLUGIN = '/usr/local/cpanel/base/frontend/jupiter/dprpanel';
 $PHP    = PHP_BINARY;
 $only   = '';
 for ($i = 1; $i < $argc; $i++) {

@@ -12,9 +12,9 @@ declare(strict_types=1);
  *   - a WHMSonic SHOUTcast radio exists -> show it, offer the Icecast path
  *   - neither                           -> offer to create an Icecast station
  */
-require_once '/usr/local/upr/lib/config.php';
-require_once '/usr/local/upr/lib/layout.php';
-require_once '/usr/local/upr/lib/selfservice.php';
+require_once '/usr/local/dpr/lib/config.php';
+require_once '/usr/local/dpr/lib/layout.php';
+require_once '/usr/local/dpr/lib/selfservice.php';
 
 $acct   = upr_login_user();
 $record = upr_ss_record($acct);
@@ -57,17 +57,12 @@ $hasStation = is_array($record);
 $engine     = $hasStation ? (string) ($record['engine'] ?? 'icecast') : ($shout ? 'shoutcast' : 'none');
 $port       = $hasStation ? (int) ($record['port'] ?? 0) : 0;
 $mount      = $hasStation ? (string) ($record['mount'] ?? '/stream') : '';
-$onAir      = false;
-if ($hasStation && defined('UPR_ENGINE') && UPR_ENGINE === 'icecast') {
-    $a = upr_adapter();
-    if ($a) {
-        try {
-            $onAir = (bool) ($a->status()['online'] ?? false);
-        } catch (\Throwable) {
-            $onAir = false;
-        }
-    }
-}
+// The badge has to work for either engine. Reading the adapter directly only
+// covered Icecast, so a WHMSonic SHOUTcast radio read Off Air while the body
+// of this same page correctly said On Air.
+$st        = upr_status();
+$onAir     = (bool) ($st['on_air'] ?? false);
+$listeners = (int) ($st['listeners'] ?? 0);
 
 $publicUrl = $hasStation ? upr_ss_public_url($record, $acct) : '';
 $blocker   = $hasStation || $shout ? '' : upr_ss_blocker($acct, 'icecast');
@@ -82,7 +77,7 @@ $blocker   = $hasStation || $shout ? '' : upr_ss_blocker($acct, 'icecast');
 <aside class="side">
   <div class="brand">
     <h1>Disruptarian Radio</h1>
-    <div class="live"><span class="dot <?= $onAir ? 'on' : 'off' ?>"></span> <?= $onAir ? 'On Air' : 'Off Air' ?><?php if ($hasStation): ?> &middot; port <?= $port ?><?php endif; ?></div>
+    <div class="live"><span class="dot <?= $onAir ? 'on' : 'off' ?>"></span> <?= $onAir ? 'On Air' : 'Off Air' ?> &middot; <?= $listeners ?> listening</div>
     <div class="small muted" style="margin-top:6px"><?= upr_h($acct !== '' ? $acct : 'no account') ?><?= $hasStation ? ' &middot; ' . upr_h(ucfirst($engine)) : '' ?></div>
   </div>
   <nav class="nav">
@@ -100,7 +95,7 @@ $blocker   = $hasStation || $shout ? '' : upr_ss_blocker($acct, 'icecast');
 <?php endif; ?>
   </nav>
   <div class="sidefoot">
-    <?php if (defined('UPR_WHM')): ?><a href="/cgi/uprpanel/index.php">All radios</a><?php else: ?><a href="/frontend/jupiter/index.html">cPanel</a><?php endif; ?>
+    <?php if (defined('UPR_WHM')): ?><a href="/dprpanel/index.php">All radios</a><?php else: ?><a href="/frontend/jupiter/index.html">cPanel</a><?php endif; ?>
   </div>
 </aside>
 <main class="main">

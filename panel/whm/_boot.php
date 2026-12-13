@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 define('UPR_WHM', 1);
-define('UPR_BASE', '/uprpanel/');
-@session_name('uprpanel_whm');
+define('UPR_BASE', '/dprpanel/');
+@session_name('dprpanel_whm');
 @session_start();
 $acct = preg_replace('/[^A-Za-z0-9_]/', '', (string)($_GET['acct'] ?? ''));
 if ($acct !== '' && is_dir('/home/' . $acct . '/radio')) {
@@ -11,9 +11,9 @@ if ($acct !== '' && is_dir('/home/' . $acct . '/radio')) {
     $acct = (string)($_SESSION['upr_whm_acct'] ?? '');
 }
 if ($acct === '' || !is_dir('/home/' . $acct . '/radio')) {
-    header('Location: /uprpanel/index.php');
+    header('Location: /dprpanel/index.php');
     exit;
 }
 define('UPR_ACCOUNT', $acct);
-require_once '/usr/local/upr/lib/config.php';
-require_once '/usr/local/upr/lib/layout.php';
+require_once '/usr/local/dpr/lib/config.php';
+require_once '/usr/local/dpr/lib/layout.php';

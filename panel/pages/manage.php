@@ -1,13 +1,13 @@
 <?php
 declare(strict_types=1);
-require_once '/usr/local/upr/lib/config.php';
-require_once '/usr/local/upr/lib/layout.php';
+require_once '/usr/local/dpr/lib/config.php';
+require_once '/usr/local/dpr/lib/layout.php';
 upr_require_login();
 $c = upr_conf_read(UPR_DNAS_CONF);
 $st = upr_status();
 $dnas = upr_active(UPR_SVC_DNAS);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     upr_csrf_check();
     $save = $_POST['save'] ?? '';
     if ($save === 'manage') {

@@ -261,7 +261,7 @@ function upr_fmt_uptime(int $s): string {
     return ($d ? "{$d}d " : '') . sprintf('%02d:%02d', $h, $m);
 }
 function upr_csrf(): string {
-    if (session_status() !== PHP_SESSION_ACTIVE) { @session_name(defined('UPR_WHM') ? 'uprpanel_whm' : 'uprpanel'); @session_start(); }
+    if (session_status() !== PHP_SESSION_ACTIVE) { @session_name(defined('UPR_WHM') ? 'dprpanel_whm' : 'dprpanel'); @session_start(); }
     if (empty($_SESSION['upr_csrf'])) $_SESSION['upr_csrf'] = bin2hex(random_bytes(16));
     return $_SESSION['upr_csrf'];
 }
@@ -272,7 +272,7 @@ function upr_csrf_check(): void {
     }
 }
 function upr_require_login(bool $json = false): void {
-    if (session_status() !== PHP_SESSION_ACTIVE) { session_name(defined('UPR_WHM') ? 'uprpanel_whm' : 'uprpanel'); session_start(); }
+    if (session_status() !== PHP_SESSION_ACTIVE) { session_name(defined('UPR_WHM') ? 'dprpanel_whm' : 'dprpanel'); session_start(); }
     $acct = UPR_ACCOUNT_RESOLVED;
     if ($acct === '') {
         if ($json) { http_response_code(400); echo json_encode(['error'=>'This cPanel account has no WHMSonic radio.']); }
@@ -306,7 +306,7 @@ define('UPR_STATE_DIR',  UPR_RADIO_DIR . '/.upr-panel');
 define('UPR_STATE_FILE', UPR_STATE_DIR . '/panel.json');
 define('UPR_SVC_DNAS',   $uprAcct . '-scserv');
 define('UPR_SVC_AUTODJ', $uprAcct . '-autodj');
-if (!defined('UPR_BASE')) define('UPR_BASE', '/frontend/jupiter/uprpanel/');
+if (!defined('UPR_BASE')) define('UPR_BASE', '/frontend/jupiter/dprpanel/');
 $uprConf = upr_conf_read(UPR_DNAS_CONF);
 define('UPR_DNAS_HOST', '127.0.0.1');
 $uprStation = upr_station();   /* P3 engine bridge */

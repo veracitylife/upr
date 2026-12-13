@@ -38,14 +38,51 @@ if (!is_array($station)) {
 }
 
 // The generated Icecast XML is the source of truth for port and admin login.
-if (($station['engine'] ?? '') === 'icecast' && !empty($station['config']) && is_file($station['config'])) {
-    $station = array_merge($station, dpr_station_from_icecast_xml((string)$station['config']));
+// The path comes from a record on disk, so it is only trusted inside /etc/dradio:
+// without that check a writable station record could point at any file.
+$cfg = (string)($station['config'] ?? '');
+if (($station['engine'] ?? '') === 'icecast' && $cfg !== '') {
+    if (!str_starts_with($cfg, '/etc/dradio/')) {
+        error_log('listeners/api: station ' . $name . ' config outside /etc/dradio, ignored');
+    } elseif (!is_file($cfg)) {
+        error_log('listeners/api: station ' . $name . ' config missing: ' . $cfg);
+    } else {
+        $parsed = dpr_station_from_icecast_xml($cfg);
+        // Keep the stored login when the XML carries none. A blank parsed
+        // password used to overwrite a good one and 401 every poll.
+        if (($parsed['admin_pass'] ?? '') === '') {
+            unset($parsed['admin_pass']);
+            error_log('listeners/api: station ' . $name . ' Icecast XML has no admin-password');
+        }
+        if (($parsed['admin_user'] ?? '') === '') {
+            unset($parsed['admin_user']);
+        }
+        if ((int)($parsed['port'] ?? 0) === 0) {
+            unset($parsed['port']);
+            error_log('listeners/api: station ' . $name . ' Icecast XML has no listen port');
+        }
+        $station = array_merge($station, $parsed);
+    }
+}
+
+if (($station['engine'] ?? '') === 'icecast' && (string)($station['admin_pass'] ?? '') === '') {
+    // Loud in the log, quiet to the caller: the map contract says a broken
+    // station returns a valid zero payload, never a fatal.
+    error_log('listeners/api: station ' . $name . ' has no Icecast admin password; roster will be empty');
 }
 
 // State (unique listeners, running country totals) lives beside the station
 // so the account that owns it can write it without extra permissions.
-$stateDir = rtrim((string)($station['base_dir'] ?? ''), '/') . '/state';
-if ($stateDir === '/state') {
+// base_dir comes from a record on disk and is used to build a write path, so
+// only the two locations provisioning actually creates are accepted.
+$baseDir = rtrim((string)($station['base_dir'] ?? ''), '/');
+$stateDir = '';
+if ($baseDir !== '' && (str_starts_with($baseDir, '/home/') || str_starts_with($baseDir, '/var/lib/dradio/'))) {
+    $stateDir = $baseDir . '/state';
+} elseif ($baseDir !== '') {
+    error_log('listeners/api: station ' . $name . ' base_dir outside allowed roots, using temp: ' . $baseDir);
+}
+if ($stateDir === '') {
     $stateDir = sys_get_temp_dir() . '/dpr-listeners';
 }
 if (!is_dir($stateDir)) {

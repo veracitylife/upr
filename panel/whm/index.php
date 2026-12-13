@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* WHM companion: every station on this server, whichever engine runs it. */
-require_once '/usr/local/upr/lib/engine-bridge.php';   /* P3 engine bridge */
+require_once '/usr/local/dpr/lib/engine-bridge.php';   /* P3 engine bridge */
 
 $rows = [];
 $err  = '';
@@ -45,7 +45,7 @@ usort($rows, static fn($a, $b) => strcmp($a['acct'], $b['acct']));
 $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?><!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Radio Control Panel - WHM</title>
+<title>Disruptarian Radio Panel - WHM</title>
 <style>
 :root{--bg:#0e1218;--bg2:#141a22;--line:#22303f;--txt:#e7ecf3;--dim:#8a99ab;--gold:#e8b93b;--green:#33c481;--red:#e05555}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:32px}
@@ -60,7 +60,7 @@ a{color:#7aa7ff;text-decoration:none}a:hover{text-decoration:underline}
 .btn:hover{background:#34475e;text-decoration:none}.muted{color:var(--dim)}.empty{padding:26px;color:var(--dim);text-align:center}
 .tag{display:inline-block;padding:2px 8px;border-radius:5px;background:#1d2836;color:var(--dim);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 </style></head><body>
-<h1>Radio Control Panel</h1>
+<h1>Disruptarian Radio Panel</h1>
 <div class="sub">Every radio on this server, SHOUTcast or Icecast. Open any account's panel as root. Companion to the WHMSonic plugin.</div>
 <?php if ($err !== ''): ?>
   <table><tr><td class="empty"><?= $h($err) ?></td></tr></table>
@@ -80,7 +80,7 @@ a{color:#7aa7ff;text-decoration:none}a:hover{text-decoration:underline}
   <td><span class="pill <?= $r['auto'] ? 'on' : 'off' ?>"><?= $r['auto'] ? 'ON' : 'OFF' ?></span></td>
   <td><?= (int) $r['listeners'] ?></td>
   <td class="muted" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><?= $h($r['title']) ?></td>
-  <td><a class="btn" href="/uprpanel/dashboard.php?acct=<?= urlencode($r['acct']) ?>">Open panel</a></td>
+  <td><a class="btn" href="/dprpanel/dashboard.php?acct=<?= urlencode($r['acct']) ?>">Open panel</a></td>
 </tr>
 <?php endforeach; ?>
 </tbody></table>

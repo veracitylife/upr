@@ -22,7 +22,7 @@ if ($legacy) {
 $_SERVER['REMOTE_USER']    = $acct;
 $_SERVER['REQUEST_METHOD'] = 'GET';
 
-require '/usr/local/upr/lib/config.php';
+require '/usr/local/dpr/lib/config.php';
 
 if ($mode === 'status') {
     printf("== %s  legacy=%s ==\n", $acct, $legacy ? 'yes' : 'no');
@@ -43,7 +43,7 @@ if ($mode === 'status') {
 }
 
 if ($mode === 'pages') {
-    $dir   = '/usr/local/cpanel/base/frontend/jupiter/uprpanel';
+    $dir   = '/usr/local/cpanel/base/frontend/jupiter/dprpanel';
     $bad   = 0;
     $files = glob($dir . '/*.php') ?: [];
     sort($files);

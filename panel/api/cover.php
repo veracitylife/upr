@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
-require_once '/usr/local/upr/lib/config.php';
-if (session_status() !== PHP_SESSION_ACTIVE) { session_name(defined('UPR_WHM') ? 'uprpanel_whm' : 'uprpanel'); session_start(); }
+require_once '/usr/local/dpr/lib/config.php';
+if (session_status() !== PHP_SESSION_ACTIVE) { session_name(defined('UPR_WHM') ? 'dprpanel_whm' : 'dprpanel'); session_start(); }
 $slot = preg_replace('/[^a-z0-9]/', '', (string)($_GET['slot'] ?? 'main')) ?: 'main';
 $s = upr_state();
 $f = $s['covers'][$slot] ?? '';

@@ -15,7 +15,7 @@ declare(strict_types=1);
  */
 
 if (!defined('UPR_ENGINE_DIR')) {
-    define('UPR_ENGINE_DIR', '/usr/local/upr/engine');
+    define('UPR_ENGINE_DIR', '/usr/local/dpr/engine');
 }
 
 /** Load the engine layer once. False when it is not installed. */

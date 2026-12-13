@@ -18,7 +18,7 @@ if ($acct === '' || !preg_match('/^[a-z0-9_-]{1,32}$/i', $acct)) {
     exit(2);
 }
 
-$PLUGIN = '/usr/local/cpanel/base/frontend/jupiter/uprpanel';
+$PLUGIN = '/usr/local/cpanel/base/frontend/jupiter/dprpanel';
 $fail   = 0;
 
 function check(bool $ok, string $what, string $detail = ''): void
@@ -40,12 +40,12 @@ function api(string $acct, array $post, string $method = 'POST'): array
     $code = <<<'PHP'
 $acct = $argv[1];
 $post = json_decode($argv[2], true) ?: [];
-@session_name('uprpanel');
+@session_name('dprpanel');
 @session_start();
 $_SESSION['upr_csrf'] = 'test-token';
 $_SERVER['REQUEST_METHOD'] = $argv[3];
 $_SERVER['REMOTE_USER']    = $acct;
-$_SERVER['SCRIPT_NAME']    = '/frontend/jupiter/uprpanel/api/station.php';
+$_SERVER['SCRIPT_NAME']    = '/frontend/jupiter/dprpanel/api/station.php';
 $_SERVER['HTTP_HOST']      = 'panel.test';
 $_SERVER['HTTP_X_CSRF']    = 'test-token';
 $_POST = $post;
