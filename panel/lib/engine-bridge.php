@@ -204,6 +204,48 @@ function upr_engine_ctl(string $which, string $action): ?array
 }
 
 /** is-active for 'dnas' or 'autodj'. Null means "use the legacy path". */
+/**
+ * The station's AutoDJ settings for an Icecast station, including the live
+ * harbor port and password. Null on SHOUTcast, which has no harbor.
+ *
+ * @return array<string,mixed>|null
+ */
+function upr_icecast_autodj(): ?array
+{
+    $st = upr_station();
+    if (!$st || $st->engine !== 'icecast') {
+        return null;
+    }
+    $acct = preg_replace('/[^a-z0-9_\-]/i', '', UPR_ACCOUNT_RESOLVED) ?? '';
+    if ($acct === '') {
+        return null;
+    }
+    $recFile = '/etc/dradio/stations/' . strtolower($acct) . '.json';
+    if (!is_readable($recFile)) {
+        return null;
+    }
+    $rec = json_decode((string) file_get_contents($recFile), true);
+    if (!is_array($rec)) {
+        return null;
+    }
+    $base = rtrim((string) ($rec['base_dir'] ?? ''), '/');
+    $file = $base . '/autodj/autodj.json';
+    $s    = is_readable($file) ? json_decode((string) file_get_contents($file), true) : [];
+
+    return is_array($s) ? $s : [];
+}
+
+/** Host name a DJ should connect to. */
+function upr_public_host(): string
+{
+    $h = parse_url(UPR_PUBLIC_URL, PHP_URL_HOST);
+    if (is_string($h) && $h !== '' && $h !== '127.0.0.1' && $h !== 'localhost') {
+        return $h;
+    }
+    $n = gethostname();
+    return is_string($n) && $n !== '' ? $n : 'localhost';
+}
+
 function upr_engine_active(string $which): ?bool
 {
     $st = upr_station();

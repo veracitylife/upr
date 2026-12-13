@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/PortAllocator.php';
+
 /**
  * AutoDJ for Disruptarian Radio Icecast stations.
  *
@@ -73,6 +75,8 @@ final class AutoDj
             'playlist_mode' => 'randomize',
             'crossfade'     => 3,
             'jingle_every'  => 6,
+            'harbor_port'   => 0,
+            'live_pass'     => '',
             'name'          => (string) ($rec['account'] ?? 'Disruptarian Radio'),
             'description'   => 'Disruptarian Radio',
             'genre'         => 'Various',
@@ -99,6 +103,16 @@ final class AutoDj
             ? $s['playlist_mode'] : 'randomize';
         $s['runtime'] = in_array($s['runtime'], ['docker', 'native'], true)
             ? $s['runtime'] : 'docker';
+
+        // A live DJ connects to its own harbor port. Allocate once and keep it,
+        // so the connection details a DJ saved never change on a later save.
+        $s['harbor_port'] = (int) $s['harbor_port'];
+        if ($s['harbor_port'] < 1) {
+            $s['harbor_port'] = $this->allocateHarbor();
+        }
+        if (!is_string($s['live_pass']) || !preg_match('/^[a-f0-9]{16,64}$/', $s['live_pass'])) {
+            $s['live_pass'] = bin2hex(random_bytes(12));
+        }
 
         $this->ensureDirs($rec);
         if (file_put_contents($p['settings'], json_encode($s, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n") === false) {
@@ -160,7 +174,13 @@ final class AutoDj
         $this->run('systemctl daemon-reload');
 
         if ($start && $s['enabled']) {
-            $this->run('systemctl enable --now ' . escapeshellarg($this->unit($rec)));
+            // The unit is oneshot, so enable --now does nothing to a running
+            // container. Restart when it is already up, or the regenerated
+            // script (new harbor port, new bitrate) never takes effect.
+            $unit = escapeshellarg($this->unit($rec));
+            $this->run('systemctl enable ' . $unit);
+            exec('/usr/bin/systemctl is-active --quiet ' . $unit, $o, $rc);
+            $this->run(($rc === 0 ? 'systemctl restart ' : 'systemctl start ') . $unit);
         }
 
         return $s + ['tracks' => $counts['music'], 'jingles' => $counts['jingles']];
@@ -380,6 +400,16 @@ final class AutoDj
             $lines[] = '';
         }
 
+        $lines[] = '# A live DJ connecting to the harbor takes over the stream, and the';
+        $lines[] = '# AutoDJ returns on its own when the DJ disconnects.';
+        $lines[] = 'live = input.harbor(';
+        $lines[] = '  "live",';
+        $lines[] = '  port=' . (int) $s['harbor_port'] . ',';
+        $lines[] = '  password=' . $l((string) $s['live_pass']) . ',';
+        $lines[] = '  buffer=3.';
+        $lines[] = ')';
+        $lines[] = 'radio = fallback(track_sensitive=false, [live, radio])';
+        $lines[] = '';
         $lines[] = '# Holds the mount open with silence when the library is empty.';
         $lines[] = 'radio = mksafe(radio)';
         $lines[] = '';
@@ -458,6 +488,20 @@ final class AutoDj
         $v = trim((string) ($out[0] ?? ''));
 
         return ctype_digit($v) ? $v : '0';
+    }
+
+    /** First free port in the live-harbor range. */
+    private function allocateHarbor(): int
+    {
+        $alloc   = new PortAllocator();
+        $claimed = $alloc->claimed();
+        for ($p = 9001; $p <= 9999; $p++) {
+            if (isset($claimed[$p]) || $alloc->listening($p)) {
+                continue;
+            }
+            return $p;
+        }
+        throw new RuntimeException('No free harbor port in 9001-9999');
     }
 
     private function clean(string $a): string

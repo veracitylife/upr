@@ -54,13 +54,25 @@ upr_layout_top('DJ Accounts', 'djs.php', 'Who can connect and go live');
 
   <div class="card">
     <h3>Connection details for a DJ</h3>
+    <?php $ad = upr_icecast_autodj(); $isIce = $ad !== null; ?>
+    <?php if ($isIce): $hp = (int)($ad['harbor_port'] ?? 0); $lp = (string)($ad['live_pass'] ?? ''); ?>
     <table>
-      <tr><td class="muted">Server</td><td><?= upr_h('utahpirateradio.com') ?></td></tr>
+      <tr><td class="muted">Server</td><td><?= upr_h(upr_public_host()) ?></td></tr>
+      <tr><td class="muted">Port</td><td><?= $hp > 0 ? $hp : 'not set' ?></td></tr>
+      <tr><td class="muted">Mount</td><td><code>/live</code></td></tr>
+      <tr><td class="muted">Password</td><td><code><?= $lp !== '' ? upr_h($lp) : 'not set' ?></code></td></tr>
+      <tr><td class="muted">Encoder</td><td class="muted small">Icecast source: butt, Mixxx, OBS or any Icecast encoder</td></tr>
+    </table>
+    <p class="muted small" style="margin:12px 0 0">AutoDJ hands the stream over the moment a DJ connects and takes it back when the DJ leaves. Nothing to stop or start by hand.</p>
+    <?php else: ?>
+    <table>
+      <tr><td class="muted">Server</td><td><?= upr_h(upr_public_host()) ?></td></tr>
       <tr><td class="muted">Port</td><td><?= $djPort ?></td></tr>
       <tr><td class="muted">Password</td><td class="muted small">the DJ password from Manage Radio</td></tr>
       <tr><td class="muted">Encoder</td><td class="muted small">SHOUTcast source (SC2 / butt / Mixxx)</td></tr>
     </table>
     <p class="muted small" style="margin:12px 0 0">AutoDJ pauses by itself when a live source connects, and resumes after the source disconnects.</p>
+    <?php endif; ?>
   </div>
 </div>
 

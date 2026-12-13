@@ -25,8 +25,16 @@ final class PortAllocator
         $ports = [];
         foreach (glob($this->stationDir . '/*.json') ?: [] as $f) {
             $j = json_decode((string) @file_get_contents($f), true);
-            if (is_array($j) && isset($j['port'])) {
+            if (!is_array($j)) {
+                continue;
+            }
+            if (isset($j['port'])) {
                 $ports[(int) $j['port']] = basename($f, '.json');
+            }
+            // A station's live DJ harbor is its own listening port too, so the
+            // allocator must never hand it to another station.
+            if (isset($j['harbor_port'])) {
+                $ports[(int) $j['harbor_port']] = basename($f, '.json');
             }
         }
         ksort($ports);

@@ -180,7 +180,7 @@ caps. Verify with a test station playing a static file.
 | P0 SHOUTcast panel | done |
 | P1 engine abstraction | done |
 | P2 Icecast adapter and provisioning | done, including account-owned stations and self-service creation for every cPanel account |
-| P3 Liquidsoap AutoDJ | not started |
+| P3 Liquidsoap AutoDJ | done: playlists, scheduled blocks, jingles on a weight, crossfade, live DJ harbor with automatic hand-over and return, generated per station |
 | P4 standalone mode | not started |
 | P5 branding and redistribution | not started (brand file designed, not built) |
 | P6 migrate utahpirateradio | not started |
@@ -193,6 +193,19 @@ station is a real station rather than a working stream is the AutoDJ.
 **P3 — Liquidsoap AutoDJ.** Install Liquidsoap (decision below), write the `.liq`
 generator, map playlists and schedule blocks onto it, jingles, live DJ harbor with
 fallback, and title updates flowing back into Icecast metadata.
+
+**Voice Pro (P3.5) — DONE.** A page that turns a written script into a station
+clip through any OpenAI-compatible speech service, with the local Kokoro
+container found automatically, clips saved in the account jingles folder and
+played back through an authenticated endpoint. `tools/verify-voice.php` proves
+the whole path.
+
+**Test suite.** Every phase keeps its own harness, all run as root on the server:
+`tools/verify-p3.php pages <acct>` (page sweep per engine),
+`tools/verify-p5.php` (engine chooser and self-service),
+`tools/verify-voice.php` (Voice Pro end to end),
+`tools/verify-p8.php --live` (live DJ harbor, including a real source pushing
+through it and the AutoDJ returning), `tools/test-p5-api.php` (station API).
 
 **P4 — Standalone mode.** Own auth, first-run wizard, installer script for EL9 and
 Debian/Ubuntu, Docker image, systemd units, backup and restore, upgrade path.

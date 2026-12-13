@@ -1,0 +1,21 @@
+[13-Dec-2026 10:49:09 UTC] PHP Warning:  Undefined variable $ACCT in /opt/disruptarian-radio/tools/verify-p8.php on line 98
+[13-Dec-2026 10:49:09 UTC] PHP Fatal error:  Uncaught TypeError: escapeshellarg(): Argument #1 ($arg) must be of type string, null given in /opt/disruptarian-radio/tools/verify-p8.php:98
+Stack trace:
+#0 /opt/disruptarian-radio/tools/verify-p8.php(98): escapeshellarg(NULL)
+#1 /opt/disruptarian-radio/tools/verify-p8.php(100): {closure:/opt/disruptarian-radio/tools/verify-p8.php:97}()
+#2 {main}
+  thrown in /opt/disruptarian-radio/tools/verify-p8.php on line 98
+[13-Dec-2026 10:49:17 UTC] PHP Warning:  Undefined variable $ACCT in /opt/disruptarian-radio/tools/verify-p8.php on line 98
+[13-Dec-2026 10:49:17 UTC] PHP Fatal error:  Uncaught TypeError: escapeshellarg(): Argument #1 ($arg) must be of type string, null given in /opt/disruptarian-radio/tools/verify-p8.php:98
+Stack trace:
+#0 /opt/disruptarian-radio/tools/verify-p8.php(98): escapeshellarg(NULL)
+#1 /opt/disruptarian-radio/tools/verify-p8.php(100): {closure:/opt/disruptarian-radio/tools/verify-p8.php:97}()
+#2 {main}
+  thrown in /opt/disruptarian-radio/tools/verify-p8.php on line 98
+[13-Dec-2026 10:49:28 UTC] PHP Warning:  Undefined variable $ACCT in /opt/disruptarian-radio/tools/verify-p8.php on line 98
+[13-Dec-2026 10:49:28 UTC] PHP Fatal error:  Uncaught TypeError: escapeshellarg(): Argument #1 ($arg) must be of type string, null given in /opt/disruptarian-radio/tools/verify-p8.php:98
+Stack trace:
+#0 /opt/disruptarian-radio/tools/verify-p8.php(98): escapeshellarg(NULL)
+#1 /opt/disruptarian-radio/tools/verify-p8.php(100): {closure:/opt/disruptarian-radio/tools/verify-p8.php:97}()
+#2 {main}
+  thrown in /opt/disruptarian-radio/tools/verify-p8.php on line 98
