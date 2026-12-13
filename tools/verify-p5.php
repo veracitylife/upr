@@ -57,6 +57,21 @@ function render(string $page, string $acct): array
     return [$out, $errs];
 }
 
+/** First real cPanel account with no radio of any kind. */
+function stationless_account(): string
+{
+    foreach (glob('/home/*', GLOB_ONLYDIR) ?: [] as $d) {
+        $a = basename($d);
+        if (strlen($a) < 2 || $a[0] === '.' || $a === 'virtfs') { continue; }
+        if (is_dir($d . '/radio')) { continue; }
+        if (posix_getpwnam($a) === false) { continue; }
+        return $a;
+    }
+    return '';
+}
+
+$noStation = stationless_account();
+
 line('Disruptarian Radio - P5 verification');
 line('');
 
@@ -65,7 +80,7 @@ $cases = [
     // account           branch         must contain
     ['utahpradio', 'SHOUTcast radio', 'Your station runs on SHOUTcast'],
     ['drtest2',    'Icecast station', 'Your station'],
-    ['drtest4',    'no station',      'Choose your engine'],
+    [$noStation,   'no station',      'Choose your engine'],
 ];
 if ($only !== '') {
     $cases = array_values(array_filter($cases, static fn($c) => $c[0] === $only));
@@ -81,7 +96,7 @@ foreach ($cases as [$acct, $label, $needle]) {
 /* ------------------------------------------------------------- create button */
 line('');
 line('2. the create path is offered only where it should be');
-[$html] = render('station.php', 'drtest4');
+[$html] = render('station.php', $noStation);
 check(str_contains($html, 'Create my Icecast station'), 'a stationless account sees the create button');
 check(str_contains($html, 'station.php'), 'the page points at the station API');
 [$html] = render('station.php', 'utahpradio');
