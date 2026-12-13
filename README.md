@@ -53,3 +53,9 @@ and keeps SHOUTcast support as one engine behind the same interface.
 - Icecast 2.5.0 asks for libigloo 0.9.4, which was never published. 0.9.3 is
   the newest release; the version bound is relaxed and the result is tested.
 - `/tmp` is `noexec` on server4, so builds happen in `/root/src`.
+
+## The panel
+
+One control panel for SHOUTcast and Icecast stations, in cPanel, in WHM and
+standalone. See [docs/PANEL.md](docs/PANEL.md) for the design, the install
+steps and what each engine supports.

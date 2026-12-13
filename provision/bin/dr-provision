@@ -5,7 +5,8 @@ declare(strict_types=1);
 /**
  * dr-provision - create, inspect and remove Disruptarian Radio stations.
  *
- *   dr-provision provision <account> [--port N] [--hostname H] [--max-listeners N]
+ *   dr-provision provision <account> [--engine icecast] [--port N] [--hostname H]
+ *                                 [--max-listeners N] [--public-url URL]
  *   dr-provision list
  *   dr-provision show <account>
  *   dr-provision start|stop|restart <account>
@@ -38,17 +39,22 @@ $cmd  = array_shift($argv) ?? '';
 // Split flags from positionals.
 $pos = [];
 $opt = [];
-foreach ($argv as $a) {
-    if (str_starts_with($a, '--')) {
-        $kv = substr($a, 2);
-        if (str_contains($kv, '=')) {
-            [$k, $v] = explode('=', $kv, 2);
-            $opt[$k] = $v;
-        } else {
-            $opt[$kv] = true;
-        }
-    } else {
+// Flags that take a value: accept both --flag=value and --flag value.
+$valueFlags = ['port', 'hostname', 'max-listeners', 'public-url', 'engine'];
+for ($i = 0; $i < count($argv); $i++) {
+    $a = $argv[$i];
+    if (!str_starts_with($a, '--')) {
         $pos[] = $a;
+        continue;
+    }
+    $kv = substr($a, 2);
+    if (str_contains($kv, '=')) {
+        [$k, $v] = explode('=', $kv, 2);
+        $opt[$k] = $v;
+    } elseif (in_array($kv, $valueFlags, true) && isset($argv[$i + 1]) && !str_starts_with($argv[$i + 1], '--')) {
+        $opt[$kv] = $argv[++$i];
+    } else {
+        $opt[$kv] = true;
     }
 }
 
@@ -57,11 +63,23 @@ $prov = new StationProvisioner();
 try {
     switch ($cmd) {
         case 'provision':
-            $acct = $pos[0] ?? fail('Usage: dr-provision provision <account>');
+            $acct   = $pos[0] ?? fail('Usage: dr-provision provision <account>');
+            $engine = is_string($opt['engine'] ?? null) ? strtolower($opt['engine']) : 'icecast';
+            if ($engine === 'shoutcast') {
+                fail('SHOUTcast stations are created by WHMSonic on cPanel servers; this' . "
+"
+                   . 'provisioner builds Icecast stations only, because the SHOUTcast' . "
+"
+                   . 'DNAS cannot be redistributed with this panel.');
+            }
+            if ($engine !== 'icecast') {
+                fail("Unknown engine '{$engine}'. Use --engine icecast.");
+            }
             $rec  = $prov->provision($acct, [
                 'port'          => isset($opt['port']) ? (int) $opt['port'] : null,
                 'hostname'      => is_string($opt['hostname'] ?? null) ? $opt['hostname'] : 'localhost',
                 'max_listeners' => isset($opt['max-listeners']) ? (int) $opt['max-listeners'] : 100,
+                'public_url'    => is_string($opt['public-url'] ?? null) ? rtrim($opt['public-url'], '/') : '',
             ] + ['port' => null]);
             out('Provisioned ' . $rec['account']);
             out('  port        ' . $rec['port']);

@@ -92,6 +92,7 @@ final class StationProvisioner
             'base_dir'     => $baseDir,
             'config'       => $xmlPath,
             'hostname'     => $opts['hostname'] ?? 'localhost',
+            'public_url'   => (string) ($opts['public_url'] ?? ''),
             'created_at'   => date('c'),
         ];
 

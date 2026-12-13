@@ -113,7 +113,14 @@ final class IcecastAdapter implements EngineAdapter
         $url = $this->s->baseUrl() . '/admin/metadata?mount=' . rawurlencode($this->s->mount)
             . '&mode=updinfo&song=' . rawurlencode($title);
         $r = dr_http($url, 5, $this->s->adminUser, $this->s->adminPass);
-        return $r !== null && stripos($r, 'ok') !== false;
+        if ($r === null) {
+            return false;
+        }
+        // Icecast answers with an HTML page saying the update was successful.
+        $body = strtolower($r);
+        return str_contains($body, 'ok')
+            || str_contains($body, 'success')
+            || str_contains($body, 'updated');
     }
 
     public function kick(string $listenerId): bool

@@ -1,17 +1,21 @@
 #!/bin/bash
 # Disruptarian Radio service helper.
 # Lets the panel start/stop/restart exactly one station unit, and only for
-# the account that owns it. Invoked through sudo from the web layer.
+# the account that owns it.
+# usage: dradio-ctl <account> <start|stop|restart|status> [dnas|autodj]
 set -uo pipefail
 ACCT="${1:-}"
 ACTION="${2:-}"
+TARGET="${3:-dnas}"
 case "$ACCT" in ''|*[!a-z0-9_-]*) echo "bad account" >&2; exit 2;; esac
 case "$ACTION" in start|stop|restart|status) ;; *) echo "bad action" >&2; exit 2;; esac
+case "$TARGET" in dnas|autodj) ;; *) echo "bad target" >&2; exit 2;; esac
 if [ "$(id -u)" -ne 0 ]; then echo "must run as root" >&2; exit 1; fi
 CALLER="${SUDO_USER:-root}"
 if [ "$CALLER" != "root" ] && [ "$CALLER" != "$ACCT" ]; then
   echo "not your station" >&2; exit 3
 fi
 UNIT="dradio@${ACCT}.service"
-if [ "$ACTION" = status ]; then systemctl is-active "$UNIT"; exit $?; fi
+[ "$TARGET" = "autodj" ] && UNIT="dradio-autodj@${ACCT}.service"
+if [ "$ACTION" = "status" ]; then systemctl is-active "$UNIT"; exit $?; fi
 exec systemctl "$ACTION" "$UNIT"
