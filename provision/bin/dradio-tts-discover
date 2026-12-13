@@ -1,0 +1,57 @@
+#!/bin/bash
+# Find an OpenAI-compatible text-to-speech service on this host and record its
+# address for the panel.
+#
+#   dradio-tts-discover          find, test, write /var/lib/dradio/tts-endpoint
+#   dradio-tts-discover --show   print the current endpoint and exit
+#
+# Kokoro runs as a container with no published port, so its address is read
+# from docker and re-checked each time; a changed container address is picked
+# up on the next run. Exits 1 when nothing answers, so a cron or installer step
+# can tell the difference between "no voice service" and "wrote it".
+set -uo pipefail
+
+OUT=/var/lib/dradio/tts-endpoint
+
+if [ "${1:-}" = "--show" ]; then
+  cat "$OUT" 2>/dev/null || { echo "none"; exit 1; }
+  exit 0
+fi
+
+[ "$(id -u)" -eq 0 ] || { echo "run as root"; exit 1; }
+
+try() {
+  local u="$1"
+  [ -n "$u" ] || return 1
+  local c
+  c=$(curl -s -m 4 -o /dev/null -w '%{http_code}' "$u/v1/audio/voices" 2>/dev/null)
+  [ "$c" = "200" ] || return 1
+  install -d -m 0755 "$(dirname "$OUT")"
+  printf '%s\n' "$u" > "$OUT"
+  chmod 0644 "$OUT"
+  echo "tts endpoint: $u"
+  return 0
+}
+
+# A url written by the host wins: never overwrite an explicit config.
+if [ -f /etc/dradio/tts.json ]; then
+  u=$(php -r '$j=json_decode(@file_get_contents("/etc/dradio/tts.json"),true); echo rtrim((string)($j["url"]??""),"/");' 2>/dev/null)
+  if [ -n "$u" ]; then try "$u" && exit 0; fi
+fi
+
+if command -v docker >/dev/null 2>&1; then
+  for c in $(docker ps --format '{{.Names}}' 2>/dev/null); do
+    case "$c" in *kokoro*|*tts*) ;; *) continue ;; esac
+    ip=$(docker inspect "$c" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' 2>/dev/null | awk '{print $1}')
+    for port in 8880 8000 5000; do
+      try "http://$ip:$port" && exit 0
+    done
+  done
+fi
+
+for u in http://127.0.0.1:8880 http://localhost:8880; do
+  try "$u" && exit 0
+done
+
+echo "no text-to-speech service answered"
+exit 1

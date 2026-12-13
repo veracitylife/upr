@@ -17,6 +17,7 @@ function upr_nav_items(): array {
             'djs.php'         => 'DJ Accounts',
             'live.php'        => 'Live Settings',
             'jingles.php'     => 'Jingles / IDs / AD',
+            'voice.php'       => 'Voice Pro',
         ],
         'WIDGETS & EMBEDS' => [
             'widgets.php'     => 'Player Widgets',

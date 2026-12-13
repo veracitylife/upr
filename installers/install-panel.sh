@@ -68,7 +68,7 @@ if compgen -G "$SRC/panel/whm/*.php" >/dev/null; then
 fi
 
 # ---------------------------------------------------------------- service helper
-for h in dradio-ctl dradio-create dradio-remove; do
+for h in dradio-ctl dradio-create dradio-remove dradio-tts-discover; do
   [ -f "$SRC/provision/bin/$h" ] && install -m 0755 "$SRC/provision/bin/$h" "/usr/local/sbin/$h"
 done
 
@@ -96,6 +96,7 @@ fi
 
 # ---------------------------------------------------------------- verify
 lint "$ENG"/*.php "$LIB"/*.php "$LISTENERS"/*.php "$PLUGIN"/*.php "$PLUGIN"/api/*.php
+[ -x /usr/local/sbin/dradio-tts-discover ] && /usr/local/sbin/dradio-tts-discover || echo "  voice   : no TTS service found (page will say so)"
 echo "installed"
 echo "  engine   : $ENG"
 echo "  library  : $LIB"
